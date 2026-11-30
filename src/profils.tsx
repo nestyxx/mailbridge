@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
 import type { AccountView, CheckResult, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
@@ -447,7 +447,7 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
           {ligne("Serveur sortant (SMTP)", "127.0.0.1")}
           {ecoutes
             .filter((e) => e.address)
-            .map((e) => ligne(`Port · ${e.label.split("· ")[1] === "TLS" ? "TLS direct" : "STARTTLS"}`, e.label.split(" ")[0]))}
+            .map((e) => <Fragment key={e.label}>{ligne(`Port · ${e.label.split("· ")[1] === "TLS" ? "TLS direct" : "STARTTLS"}`, e.label.split(" ")[0])}</Fragment>)}
         </div>
         <p className="text-xs text-slate">Ports à l'écoute : {ports.length ? ports.join(", ") : "aucun"}. Choisissez le port selon le chiffrement que votre logiciel propose. Ce mot de passe n'est pas celui de Microsoft 365 : il est généré par MailBridge.</p>
         <button

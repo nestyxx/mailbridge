@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MailBridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "io.github.mailbridge.app",
   "build": {
     "beforeDevCommand": "npm run web",
@@ -55,7 +55,6 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIzRjFEQjE2NjUyOTUzQ0QKUldUTlV5bGxGdHZ4SXdIWWRKc1hUdUF4ZUo3bUZyYzFvTFVUcXZmNjBmTVFMbmQ4a0pMNDRsZGkK",
       "endpoints": [
-        "https://updates.example.test/mailbridge/maj/latest.json",
         "https://github.com/nestyxx/mailbridge/releases/latest/download/latest.json"
       ],
       "windows": {
