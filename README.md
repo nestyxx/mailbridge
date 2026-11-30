@@ -64,6 +64,15 @@ l'installation (mises à jour **signées**, rien ne s'installe sans votre clic).
 
 ## Premiers pas
 
+Au premier lancement, un **assistant** suit ce que vous avez réellement fait (compte connecté, profil créé, logiciel connecté, premier message reçu) et vous indique l'étape suivante.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/captures/demarrage-sombre.png">
+    <img alt="Assistant de premier lancement : étapes avec progression" src="docs/captures/demarrage-clair.png" width="900">
+  </picture>
+</p>
+
 1. **Comptes** : connectez votre compte Microsoft 365 (page web de connexion) et/ou saisissez une clé Brevo.
    Sans application Entra personnelle, voir [docs/entra-app-registration.md](docs/entra-app-registration.md).
 2. **Profils d'envoi → Nouveau profil** : nom, identifiant SMTP, expéditeur, moyen d'envoi, copie Exchange (facultatif).
@@ -74,7 +83,15 @@ l'installation (mises à jour **signées**, rien ne s'installe sans votre clic).
 
 ## Fonctions utiles
 
-- **Pause / reprise** : les messages restent en file ; l'icône de la zone de notification devient rouge en cas d'échec.
+- **Modèles de profils** (Sage 50, scanner ou copieur, ERP, boîte Microsoft 365) : le formulaire est pré-rempli avec les
+  réglages conseillés.
+- **Taille des messages** : un message trop gros pour le fournisseur (Brevo 20 Mo, Microsoft 365 35 Mo) est refusé
+  immédiatement avec un message clair, au lieu d'un échec silencieux plus tard.
+- **Alertes de quota** : notification quand un profil atteint 80 % puis 100 % de sa limite d'envois par 24 h.
+- **Résumé du matin** (facultatif) : une notification récapitule les dernières 24 h (envoyés, échecs, rebonds).
+- **Historique** : filtres par période, par état et par distribution (distribués, lus, lien cliqué, rebonds), parcours
+  d'un message en chronologie, affichage compact, raccourcis clavier (`/`, flèches, `Échap`).
+- **Pause / reprise** : les messages restent en file ; l'icône de la zone de notification affiche le nombre d'échecs à vérifier.
 - **Forcer l'expéditeur** (par profil) : réécrit `From:` et l'enveloppe, l'expéditeur d'origine passe en `Reply-To:`.
 - **Copie cachée systématique (Cci)** par profil, par exemple vers une boîte d'archive.
 - **Limite d'envois par 24 h** par profil : au-delà, les messages attendent et partent seuls.

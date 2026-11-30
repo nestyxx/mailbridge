@@ -1,5 +1,7 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { appeler } from "./api";
+import { Parcours } from "./chronologie";
+import { Demarrage } from "./demarrage";
 import { Icone } from "./icone";
 import type { MessageRecord, Profile } from "./types";
 import { AvisBox, CopyBadge, DistributionBadge, formatDate, formatSize, messageErreur, ouvrirLien, Titre, TransportBadge, useEchap, usePolling, type Avis } from "./ui";
@@ -13,6 +15,25 @@ const FILTRES: { id: Filtre; libelle: string; icone: string; accent: string; tes
   { id: "echecs", libelle: "Échecs", icone: "error", accent: "#E11D48", test: (m) => m.transport_status === "failed" || (m.transport_status === "sent" && m.copy_status === "failed") },
 ];
 
+type Periode = "" | "24h" | "7j" | "30j";
+const PERIODES: { id: Periode; libelle: string; secondes: number }[] = [
+  { id: "24h", libelle: "Dernières 24 h", secondes: 86_400 },
+  { id: "7j", libelle: "7 derniers jours", secondes: 7 * 86_400 },
+  { id: "30j", libelle: "30 derniers jours", secondes: 30 * 86_400 },
+];
+
+type Distrib = "" | "distribue" | "lu" | "clique" | "nonlu" | "probleme";
+const PROBLEMES = ["soft bounce", "hard bounce", "invalid address", "blocked", "marked as spam", "error"];
+const DISTRIBS: { id: Distrib; libelle: string; test: (s: string | null) => boolean }[] = [
+  { id: "distribue", libelle: "Distribués (ou lus)", test: (s) => s === "delivered" || s === "opened" || s === "clicked" },
+  { id: "lu", libelle: "Lus", test: (s) => s === "opened" || s === "clicked" },
+  { id: "clique", libelle: "Lien cliqué", test: (s) => s === "clicked" },
+  { id: "nonlu", libelle: "Distribués, pas lus", test: (s) => s === "delivered" },
+  { id: "probleme", libelle: "Problèmes (rebond, bloqué…)", test: (s) => s !== null && PROBLEMES.includes(s) },
+];
+
+const CLE_DENSITE = "mailbridge.densite";
+
 /** "a@x.fr" or "a@x.fr +2" */
 function destinataires(m: MessageRecord): string {
   const [premier, ...reste] = m.recipients;
@@ -25,6 +46,16 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
   const [texte, setTexte] = useState("");
   const [choisi, setChoisi] = useState<number | null>(null);
   const [avis, setAvis] = useState<Avis>(null);
+  const [periode, setPeriode] = useState<Periode>("");
+  const [distrib, setDistrib] = useState<Distrib>("");
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem(CLE_DENSITE) === "compact";
+    } catch {
+      return false;
+    }
+  });
+  const rechercheRef = useRef<HTMLInputElement>(null);
 
   const [profils] = usePolling(() => appeler<Profile[]>("list_profiles"), 10_000);
   const [erreurBrevo] = usePolling(() => appeler<string | null>("brevo_error"), 15_000);
@@ -38,6 +69,15 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
   const detail = messages?.find((m) => m.id === choisi) ?? null;
   const profilDuDetail = detail ? profils?.find((p) => p.id === detail.profile_id) : undefined;
   useEchap(choisi !== null, () => setChoisi(null));
+  const basculerDensite = () => {
+    const suivant = !compact;
+    setCompact(suivant);
+    try {
+      localStorage.setItem(CLE_DENSITE, suivant ? "compact" : "normal");
+    } catch {
+      /* storage unavailable */
+    }
+  };
 
   const agir = async (commande: string, args: Record<string, unknown>, ok: string) => {
     try {
@@ -58,9 +98,50 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
   };
   const copieAffichee = (m: MessageRecord) => (m.transport_status === "failed" ? "not_required" : m.copy_status);
   const maintenant = Math.floor(Date.now() / 1000);
+  const py = compact ? "py-1" : "py-2";
   const actif = FILTRES.find((f) => f.id === filtre);
-  const visibles = actif ? messages?.filter((m) => actif.test(m, maintenant)) : messages;
-  const aucunProfil = profils !== null && profils.length === 0;
+  const selDistrib = DISTRIBS.find((d) => d.id === distrib);
+  const selPeriode = PERIODES.find((p) => p.id === periode);
+  const visibles = messages?.filter((m) => (!actif || actif.test(m, maintenant)) && (!selPeriode || maintenant - m.received_at < selPeriode.secondes) && (!selDistrib || selDistrib.test(m.provider_status)));
+  const filtresActifs = filtre !== "tous" || periode !== "" || distrib !== "" || texte !== "" || profilId !== "";
+  const reinitialiser = () => {
+    setFiltre("tous");
+    setPeriode("");
+    setDistrib("");
+    setTexte("");
+    setProfilId("");
+  };
+
+  // Keyboard: "/" focuses the search, arrows (or j / k) walk through the list and open the detail, Esc closes it.
+  const clavier = useRef({ liste: visibles, choisi });
+  clavier.current = { liste: visibles, choisi };
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      const saisie = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement;
+      if (e.key === "/" && !saisie) {
+        e.preventDefault();
+        rechercheRef.current?.focus();
+        return;
+      }
+      if (saisie) {
+        if (e.key === "Escape" && t === rechercheRef.current) rechercheRef.current?.blur();
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "j", "k"].includes(e.key)) return;
+      const { liste, choisi: courant } = clavier.current;
+      if (!liste || liste.length === 0) return;
+      e.preventDefault();
+      const i = liste.findIndex((m) => m.id === courant);
+      const bas = e.key === "ArrowDown" || e.key === "j";
+      const cible = i < 0 ? 0 : bas ? Math.min(i + 1, liste.length - 1) : Math.max(i - 1, 0);
+      setChoisi(liste[cible].id);
+      document.querySelector(`[data-message="${liste[cible].id}"]`)?.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  }, []);
   const enAttente = messages?.filter((m) => m.transport_status === "queued" || m.transport_status === "sending").length ?? 0;
 
   return (
@@ -72,6 +153,9 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
             <button type="button" className={`btn-secondaire ${enPause ? "!border-brand !text-brand" : ""}`} onClick={() => void basculerPause(!enPause)} title={enPause ? "Reprendre l'envoi des messages en attente" : "Garder les messages en file sans les envoyer"}>
               <Icone nom={enPause ? "play_circle" : "pause_circle"} className="text-[18px]" />
               {enPause ? "Reprendre" : "Pause"}
+            </button>
+            <button type="button" className={`bouton-champ ${compact ? "!border-brand !text-brand" : ""}`} onClick={basculerDensite} aria-pressed={compact} title={compact ? "Affichage normal" : "Affichage compact"} aria-label="Affichage compact">
+              <Icone nom={compact ? "density_medium" : "density_small"} className="text-[18px]" />
             </button>
             <button type="button" className="bouton-champ" onClick={recharger} title="Actualiser" aria-label="Actualiser">
               <Icone nom="refresh" className="text-[18px]" />
@@ -123,29 +207,7 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
         </div>
       )}
 
-      {aucunProfil && (
-        <section className="mt-3 flex flex-col gap-3 rounded-md border border-slate-200 p-4">
-          <h3 className="font-display text-sm font-semibold text-ink">Pour commencer</h3>
-          <ol className="flex flex-col gap-2 text-sm">
-            {(
-              [
-                ["account_circle", "Connectez votre compte Microsoft 365 (facultatif : envoi par Microsoft 365 ou archivage dans les Éléments envoyés).", "comptes", "Comptes"],
-                ["alternate_email", "Créez un profil d'envoi : un identifiant local, un moyen d'envoi (Brevo, Microsoft 365, SMTP), l'archivage éventuel.", "profils", "Profils d'envoi"],
-                ["tune", "Dans votre logiciel (Sage 50, ERP, scanner…), saisissez les valeurs affichées dans le profil : serveur 127.0.0.1, port, identifiant et mot de passe local.", "profils", "Voir les valeurs"],
-              ] as const
-            ).map(([icone, texte, cible, bouton], i) => (
-              <li key={i} className="flex items-center gap-3">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-50 font-display text-xs font-semibold text-brand">{i + 1}</span>
-                <span className="flex-1 text-slate">{texte}</span>
-                <button type="button" className="btn-secondaire btn-petit shrink-0" onClick={() => allerA(cible)}>
-                  <Icone nom={icone} className="text-[16px]" />
-                  {bouton}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      {profils !== null && messages !== null && messages.length === 0 && <Demarrage allerA={allerA} profils={profils} messages={messages} />}
 
       {messages && messages.length > 0 && (
         <div className="grid grid-cols-2 gap-2 pt-3 md:grid-cols-4">
@@ -163,20 +225,46 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 pt-3">
-        <select className="champ-fin" value={profilId} onChange={(e) => setProfilId(e.target.value)} aria-label="Profil">
-          <option value="">Tous les profils</option>
-          {profils?.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <div className="relative min-w-[220px] flex-1">
-          <Icone nom="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-slate" />
-          <input type="search" className="champ-fin w-full !pl-8" placeholder="Rechercher (objet, destinataire, expéditeur)" value={texte} onChange={(e) => setTexte(e.target.value)} spellCheck={false} />
+      {messages && messages.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-3">
+          <select className="champ-fin" value={profilId} onChange={(e) => setProfilId(e.target.value)} aria-label="Profil">
+            <option value="">Tous les profils</option>
+            {profils?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select className="champ-fin" value={periode} onChange={(e) => setPeriode(e.target.value as Periode)} aria-label="Période">
+            <option value="">Toute la période</option>
+            {PERIODES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.libelle}
+              </option>
+            ))}
+          </select>
+          <select className="champ-fin" value={distrib} onChange={(e) => setDistrib(e.target.value as Distrib)} aria-label="Distribution">
+            <option value="">Toutes les distributions</option>
+            {DISTRIBS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.libelle}
+              </option>
+            ))}
+          </select>
+          <div className="relative min-w-[200px] flex-1">
+            <Icone nom="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-slate" />
+            <input ref={rechercheRef} type="search" className="champ-fin w-full !pl-8" placeholder="Rechercher (objet, destinataire, expéditeur)" title="Raccourci : /" value={texte} onChange={(e) => setTexte(e.target.value)} spellCheck={false} />
+          </div>
         </div>
-      </div>
+      )}
+      {filtresActifs && messages && messages.length > 0 && (
+        <p className="flex items-center gap-2 pt-2 text-xs text-slate">
+          {visibles?.length ?? 0} message(s) sur {messages.length}
+          <button type="button" className="text-brand underline-offset-2 hover:underline" onClick={reinitialiser}>
+            Effacer les filtres
+          </button>
+        </p>
+      )}
       {avis && (
         <div className="pt-3">
           <AvisBox avis={avis} />
@@ -185,7 +273,17 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
 
       <div className="min-h-0 flex-1 pt-3">
         {visibles && visibles.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate">{messages && messages.length > 0 ? "Aucun message ne correspond à ce filtre." : "Aucun message pour l'instant. Configurez votre logiciel sur un profil pour envoyer un premier e-mail."}</p>
+          messages && messages.length > 0 ? (
+            <div className="flex flex-col items-center gap-2 py-12 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate">
+                <Icone nom="filter_alt_off" className="text-[24px]" />
+              </span>
+              <p className="text-sm font-medium text-ink">Aucun message ne correspond</p>
+              <button type="button" className="btn-secondaire btn-petit" onClick={reinitialiser}>
+                Effacer les filtres
+              </button>
+            </div>
+          ) : null
         ) : (
           <table className="w-full table-fixed border-collapse text-left text-[13px]">
             <colgroup>
@@ -199,7 +297,7 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
             <thead className="text-xs text-slate">
               <tr>
                 {["Date", "Destinataire", "Objet", "Envoi", "Copie", "Distribution"].map((h) => (
-                  <th key={h} className="border-b border-slate-200 px-2 py-2 font-medium">
+                  <th key={h} className={`border-b border-slate-200 px-2 font-medium ${compact ? "py-1" : "py-2"}`}>
                     {h}
                   </th>
                 ))}
@@ -207,21 +305,21 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
             </thead>
             <tbody>
               {visibles?.map((m) => (
-                <tr key={m.id} onClick={() => setChoisi(m.id)} className={`cursor-pointer border-b border-slate-100 transition-colors hover:bg-slate-50 ${choisi === m.id ? "bg-brand-50" : ""}`}>
-                  <td className="whitespace-nowrap px-2 py-2 font-mono text-xs">{formatDate(m.received_at)}</td>
-                  <td className="truncate px-2 py-2" title={m.recipients.join(", ")}>
+                <tr key={m.id} data-message={m.id} onClick={() => setChoisi(m.id)} className={`cursor-pointer border-b border-slate-100 transition-colors hover:bg-slate-50 ${choisi === m.id ? "bg-brand-50" : ""}`}>
+                  <td className={`whitespace-nowrap px-2 ${py} font-mono text-xs`}>{formatDate(m.received_at)}</td>
+                  <td className={`truncate px-2 ${py}`} title={m.recipients.join(", ")}>
                     {destinataires(m)}
                   </td>
-                  <td className="truncate px-2 py-2" title={m.subject}>
+                  <td className={`truncate px-2 ${py}`} title={m.subject}>
                     {m.subject || "(sans objet)"}
                   </td>
-                  <td className="px-2 py-2">
+                  <td className={`px-2 ${py}`}>
                     <TransportBadge status={m.transport_status} />
                   </td>
-                  <td className="px-2 py-2">
+                  <td className={`px-2 ${py}`}>
                     <CopyBadge status={copieAffichee(m)} />
                   </td>
-                  <td className="px-2 py-2">
+                  <td className={`px-2 ${py}`}>
                     <DistributionBadge status={m.provider_status} />
                   </td>
                 </tr>
@@ -241,6 +339,8 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
                 <Icone nom="close" className="text-[20px]" />
               </button>
             </header>
+
+            <Parcours m={detail} suiviBrevo={profilDuDetail?.transport.kind === "brevo" && !!profilDuDetail.transport.api_secret_ref} />
 
             <Section titre="Message" icone="mail">
               <Ligne k="Profil">{nomProfil(detail.profile_id)}</Ligne>

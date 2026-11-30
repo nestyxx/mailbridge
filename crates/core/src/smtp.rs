@@ -33,6 +33,10 @@ pub trait Backend: Send + Sync {
     async fn authenticate(&self, login: &str, password: &str) -> bool;
     /// Queues the message. `Err` makes the server answer with a temporary failure (451).
     async fn submit(&self, submission: Submission) -> Result<String, String>;
+    /// Largest message the profile of this login can send, with the provider's name (None = no known limit).
+    async fn size_limit(&self, _login: &str) -> Option<(usize, String)> {
+        None
+    }
 }
 
 pub trait Diagnostics: Send + Sync {
@@ -402,6 +406,13 @@ where
                     say(&mut r, "552 5.3.4 Message size exceeds limit").await?;
                     continue;
                 }
+                if let (Some(n), Some((max, who))) = (declared, ctx.backend.size_limit(login).await) {
+                    if n > max {
+                        ctx.diag.event(&format!("MAIL rejected: {n} bytes exceed the {who} limit"));
+                        say(&mut r, &format!("552 5.3.4 Message too large for {who} (limit {} MB)", max / 1024 / 1024)).await?;
+                        continue;
+                    }
+                }
                 mail_from = Some(addr);
                 rcpts.clear();
                 say(&mut r, "250 2.1.0 Ok").await?;
@@ -431,13 +442,15 @@ where
                 say(&mut r, "354 End data with <CR><LF>.<CR><LF>").await?;
                 let mut data = Vec::new();
                 let mut too_big = false;
+                let provider_limit = ctx.backend.size_limit(login.as_deref().unwrap_or("")).await;
+                let max_data = provider_limit.as_ref().map_or(ctx.opts.max_size, |(m, _)| (*m).min(ctx.opts.max_size));
                 loop {
                     let Some(l) = read_line(&mut r, 65_536, idle).await? else { return Ok(Outcome::Done) };
                     if trim_eol(&l) == b"." {
                         break;
                     }
                     let l = l.strip_prefix(b".").filter(|_| l.starts_with(b"..")).unwrap_or(&l);
-                    if data.len() + l.len() > ctx.opts.max_size {
+                    if data.len() + l.len() > max_data {
                         too_big = true; // keep reading until the terminator to stay in sync, but stop storing
                     } else if !too_big {
                         data.extend_from_slice(l);
@@ -445,7 +458,10 @@ where
                 }
                 if too_big {
                     ctx.diag.event("DATA rejected: size limit exceeded");
-                    say(&mut r, "552 5.3.4 Message size exceeds limit").await?;
+                    match provider_limit {
+                        Some((max, who)) if max <= ctx.opts.max_size => say(&mut r, &format!("552 5.3.4 Message too large for {who} (limit {} MB)", max / 1024 / 1024)).await?,
+                        _ => say(&mut r, "552 5.3.4 Message size exceeds limit").await?,
+                    }
                 } else {
                     let size = data.len();
                     let sub = Submission { login: login.clone().unwrap_or_default(), mail_from: from, recipients: std::mem::take(&mut rcpts), data };

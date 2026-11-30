@@ -73,6 +73,8 @@ export interface Settings {
   port_smtps: number;
   port_smtp: number;
   notify_failures: boolean;
+  daily_summary: boolean;
+  summary_hour: number;
 }
 
 export interface ImportReport {

@@ -53,7 +53,7 @@ const accounts: AccountView[] = [
   },
 ];
 
-const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, listen_network: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90, port_submission: 587, port_smtps: 465, port_smtp: 25, notify_failures: true };
+const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, listen_network: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90, port_submission: 587, port_smtps: 465, port_smtp: 25, notify_failures: true, daily_summary: true, summary_hour: 8 };
 const listeners: ListenerStatus[] = [
   { label: "587 · STARTTLS", address: "127.0.0.1:587", error: null },
   { label: "465 · TLS", address: "127.0.0.1:465", error: null },
@@ -74,14 +74,20 @@ export function demoActif(): boolean {
   return typeof location !== "undefined" && new URLSearchParams(location.search).has("demo");
 }
 
+/** `/?demo=vide`: first launch (nothing configured). `/?demo=profil`: a profile exists, no message yet. */
+function etape(): string | null {
+  return typeof location !== "undefined" ? new URLSearchParams(location.search).get("demo") : null;
+}
+
 export function demoAppel(commande: string): unknown {
+  const debut = etape();
   switch (commande) {
     case "list_profiles":
-      return profiles;
+      return debut === "vide" ? [] : debut === "profil" ? profiles.slice(0, 1) : profiles;
     case "list_messages":
-      return messages;
+      return debut === "vide" || debut === "profil" ? [] : messages;
     case "list_accounts":
-      return accounts;
+      return debut === "vide" ? [] : accounts;
     case "get_settings":
       return settings;
     case "listeners":
@@ -104,7 +110,9 @@ export function demoAppel(commande: string): unknown {
     case "brevo_error":
       return null;
     case "last_login":
-      return Math.floor(Date.now() / 1000) - 540;
+      return etape() === "profil" ? null : Math.floor(Date.now() / 1000) - 540;
+    case "test_profile":
+      return 5;
     case "local_password":
       return "k7Qm2xWvRt9PcHnB4sYe";
     default:

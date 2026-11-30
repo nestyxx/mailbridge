@@ -16,6 +16,8 @@ use tokio_rustls::TlsConnector;
 #[derive(Default)]
 struct TestBackend {
     submissions: Mutex<Vec<Submission>>,
+    /// Provider limit of the test profile, in bytes (None = unlimited).
+    limit: Mutex<Option<usize>>,
 }
 
 #[async_trait]
@@ -26,6 +28,9 @@ impl Backend for TestBackend {
     async fn submit(&self, s: Submission) -> Result<String, String> {
         self.submissions.lock().unwrap().push(s);
         Ok("Q1".into())
+    }
+    async fn size_limit(&self, _login: &str) -> Option<(usize, String)> {
+        self.limit.lock().unwrap().map(|n| (n, "Brevo".to_string()))
     }
 }
 
@@ -228,4 +233,42 @@ async fn a_port_in_use_is_reported_without_stopping_other_listeners() {
     let h = smtp::start(&specs, ServerOptions::default(), f.backend.clone(), f.log.clone()).await;
     assert!(h.bound[0].1.is_err());
     assert!(h.bound[1].1.is_ok());
+}
+
+#[tokio::test]
+async fn a_message_above_the_provider_limit_is_refused_at_once_with_a_clear_552() {
+    let f = fixture(50_000_000).await;
+    *f.backend.limit.lock().unwrap() = Some(20 * 1024 * 1024);
+    let mut c = Client::new(TcpStream::connect(f.plain).await.unwrap());
+    c.reply().await;
+    c.send("EHLO sage.test").await;
+    assert!(c.send(&plain_auth()).await.starts_with("235"));
+    // Declared size (Sage announces it): refused before any data is sent.
+    let r = c.send("MAIL FROM:<document@example.test> SIZE=30000000").await;
+    assert!(r.starts_with("552") && r.contains("Brevo") && r.contains("20 MB"), "got {r}");
+    // Under the limit: accepted.
+    assert!(c.send("MAIL FROM:<document@example.test> SIZE=1000").await.starts_with("250"));
+    assert!(f.backend.submissions.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn data_above_the_provider_limit_is_refused_even_without_a_declared_size() {
+    let f = fixture(50_000_000).await;
+    *f.backend.limit.lock().unwrap() = Some(1000);
+    let mut c = Client::new(TcpStream::connect(f.plain).await.unwrap());
+    c.reply().await;
+    c.send("EHLO sage.test").await;
+    assert!(c.send(&plain_auth()).await.starts_with("235"));
+    assert!(c.send("MAIL FROM:<document@example.test>").await.starts_with("250"));
+    assert!(c.send("RCPT TO:<a@example.test>").await.starts_with("250"));
+    assert!(c.send("DATA").await.starts_with("354"));
+    let body = format!("Subject: big
+
+{}
+.
+", "x".repeat(2000));
+    c.raw(body.as_bytes()).await;
+    let r = c.reply().await;
+    assert!(r.starts_with("552") && r.contains("Brevo"), "got {r}");
+    assert!(f.backend.submissions.lock().unwrap().is_empty());
 }

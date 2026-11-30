@@ -4,7 +4,7 @@ import { Icone } from "./icone";
 import type { EtatMaj } from "./maj";
 import type { PreferenceTheme } from "./theme";
 import type { CaStatus, ImportReport, ListenerStatus, NetworkInfo, Settings } from "./types";
-import { AvisBox, Champ, Groupe, messageErreur, Titre, usePolling, type Avis } from "./ui";
+import { AvisBox, Champ, Groupe, messageErreur, ouvrirLien, Titre, usePolling, type Avis } from "./ui";
 
 export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; setTheme: (t: PreferenceTheme) => void; maj: EtatMaj }) {
   const [charge] = usePolling(() => appeler<Settings>("get_settings"), 60_000);
@@ -200,11 +200,23 @@ export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; set
             <input type="checkbox" checked={s.notify_failures} onChange={(e) => maj_({ notify_failures: e.target.checked })} />
             Me prévenir par une notification Windows quand un envoi ou une copie échoue
           </label>
-          <p className="text-xs text-slate">Une seule notification par échec. L'icône de la zone de notification reçoit aussi un point rouge tant qu'un échec n'est pas traité.</p>
+          <p className="text-xs text-slate">Une seule notification par échec. L'icône de la zone de notification reçoit aussi une pastille rouge avec le nombre d'échecs tant qu'ils ne sont pas traités.</p>
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={s.daily_summary} onChange={(e) => maj_({ daily_summary: e.target.checked })} />
+            Un résumé des dernières 24 h chaque matin, à partir de
+            <select className="champ-fin" value={s.summary_hour} disabled={!s.daily_summary} onChange={(e) => maj_({ summary_hour: Number(e.target.value) })} aria-label="Heure du résumé">
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, "0")} h
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-xs text-slate">Envoyés, échecs, copies non archivées et rebonds. Rien n'est affiché les jours sans message. Quand un profil approche de sa limite d'envois par 24 h (80 %) puis l'atteint, une notification le dit aussi.</p>
         </Groupe>
 
         <Groupe titre="Apparence" icone="palette">
-          <p className="text-xs text-slate">Comme les autres applications Arobase : clair, sombre, ou automatique (suit Windows). Le menu de gauche peut aussi être réduit aux icônes.</p>
+          <p className="text-xs text-slate">Comme les autres applications Arobase : clair, sombre, ou automatique (suit Windows). Le menu de gauche peut aussi être réduit aux icônes, et l'historique passe en affichage compact avec le bouton de son en-tête.</p>
           <div className="groupe-onglets self-start" role="group" aria-label="Thème">
             {(
               [
@@ -287,6 +299,43 @@ export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; set
             </button>
           </div>
           <pre className="max-h-[220px] overflow-auto rounded-md bg-slate-50 p-3 font-mono text-xs leading-relaxed">{lignes && lignes.length ? lignes.join("\n") : "Aucun événement."}</pre>
+        </Groupe>
+
+        <Groupe titre="Raccourcis de l'historique" icone="keyboard">
+          <ul className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-[13px]">
+            {(
+              [
+                ["/", "Aller à la recherche"],
+                ["↑ ↓  ou  k j", "Message précédent / suivant (ouvre le détail)"],
+                ["Échap", "Fermer le détail"],
+              ] as const
+            ).map(([touche, texte]) => (
+              <li key={touche} className="contents">
+                <kbd className="justify-self-start rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-xs">{touche}</kbd>
+                <span className="text-slate">{texte}</span>
+              </li>
+            ))}
+          </ul>
+        </Groupe>
+
+        <Groupe titre="Soutenir le projet" icone="favorite">
+          <p className="text-[13px] text-slate">
+            MailBridge est libre, gratuit et sans publicité, développé sur le temps libre. S'il vous rend service, vous pouvez m'offrir un café : c'est facultatif, sans contrepartie, et cela m'aide à consacrer du temps aux corrections et aux nouveautés. Un ticket, une idée ou une étoile sur le dépôt aident tout autant.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-primaire" onClick={() => ouvrirLien("https://ko-fi.com/nestyx")}>
+              <Icone nom="coffee" className="text-[18px]" />
+              Offrir un café
+            </button>
+            <button type="button" className="btn-secondaire" onClick={() => ouvrirLien("https://github.com/nestyxx/mailbridge")}>
+              <Icone nom="open_in_new" className="text-[18px]" />
+              Dépôt GitHub
+            </button>
+            <button type="button" className="btn-secondaire" onClick={() => ouvrirLien("https://github.com/nestyxx/mailbridge/issues/new/choose")}>
+              <Icone nom="bug_report" className="text-[18px]" />
+              Signaler un problème
+            </button>
+          </div>
         </Groupe>
       </div>
     </div>

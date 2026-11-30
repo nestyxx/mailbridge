@@ -320,3 +320,59 @@ async fn network_mode_switches_certificate_authority_and_accepts_loopback() {
     none.listen_network = true;
     assert!(engine.save_settings(none).await.is_err(), "network mode needs at least one listener");
 }
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+/// Queues and immediately marks as sent `n` messages of the profile (the worker is paused so it never touches them).
+fn sent_messages(engine: &Engine, profile_id: &str, n: usize) {
+    for i in 0..n {
+        let id = engine
+            .store
+            .insert_message(
+                &NewMessage { profile_id: profile_id.into(), mail_from: "a@example.test".into(), recipients: vec!["b@example.test".into()], subject: format!("m{i}"), header_from: "a@example.test".into(), message_id: String::new(), attachments: 0, raw: b"x".to_vec(), copy_required: false },
+                now(),
+            )
+            .unwrap();
+        let claimed = engine.store.claim_transport(now() + 1).unwrap().expect("a queued message");
+        assert_eq!(claimed.id, id);
+        engine.store.transport_succeeded(id, None, now()).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn quota_alerts_fire_once_per_level_and_the_daily_summary_once_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
+    let engine = Engine::start(cfg).await.unwrap();
+    engine.set_paused(true).unwrap();
+    let mut p = smtp_profile(1);
+    p.daily_limit = Some(5);
+    let p = engine.save_profile(p, ProfileSecrets { smtp_password: Some("x".into()), ..Default::default() }).unwrap();
+
+    sent_messages(&engine, &p.id, 3);
+    assert!(engine.quota_alerts().is_empty(), "60 %: nothing yet");
+    sent_messages(&engine, &p.id, 1);
+    let a = engine.quota_alerts();
+    assert_eq!(a.len(), 1);
+    assert_eq!((a[0].used, a[0].limit, a[0].reached), (4, 5, false), "80 %: warning");
+    assert!(engine.quota_alerts().is_empty(), "announced once");
+    sent_messages(&engine, &p.id, 1);
+    let a = engine.quota_alerts();
+    assert_eq!(a.len(), 1);
+    assert!(a[0].reached, "100 %: limit reached");
+    assert!(engine.quota_alerts().is_empty());
+
+    // Morning summary: not before the configured hour, once per local day, with the counts.
+    assert!(engine.summary_due(7, "2026-12-01").is_none(), "before 08:00");
+    let d = engine.summary_due(9, "2026-12-01").expect("due");
+    assert_eq!(d.sent, 5);
+    assert!(engine.summary_due(10, "2026-12-01").is_none(), "once a day");
+    assert!(engine.summary_due(9, "2026-12-02").is_some(), "again the next day");
+    let mut s = engine.settings().unwrap();
+    s.daily_summary = false;
+    engine.save_settings(s).await.unwrap();
+    assert!(engine.summary_due(9, "2026-12-03").is_none(), "disabled");
+}

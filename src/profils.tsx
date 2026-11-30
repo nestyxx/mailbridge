@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
-import type { AccountView, CheckResult, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
-import { AvisBox, BoutonCopier, Champ, Groupe, ilYA, messageErreur, Titre, usePolling, type Avis } from "./ui";
+import type { AccountView, CheckResult, ListenerStatus, MessageRecord, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
+import { AvisBox, BoutonCopier, Champ, CopyBadge, DistributionBadge, Groupe, ilYA, messageErreur, Titre, TransportBadge, usePolling, type Avis } from "./ui";
 
 const NOUVEAU: Profile = {
   id: "",
@@ -17,6 +17,52 @@ const NOUVEAU: Profile = {
   bcc: [],
   daily_limit: null,
 };
+
+/** Starting points offered by "Nouveau profil": each pre-fills the form, nothing is saved before the user confirms. */
+interface Modele {
+  id: string;
+  titre: string;
+  texte: string;
+  icone: string;
+  kind: TransportConfig["kind"];
+  valeurs: Partial<Profile>;
+}
+const MODELES: Modele[] = [
+  { id: "sage", titre: "Sage 50", texte: "Factures, devis et relances envoyés depuis Sage (« messagerie web »). Pièces jointes volumineuses : MailBridge refuse tout de suite un message trop gros pour le fournisseur.", icone: "receipt_long", kind: "brevo", valeurs: { name: "Sage 50", smtp_login: "sage" } },
+  { id: "scanner", titre: "Scanner ou copieur", texte: "Envoi des numérisations par e-mail. L'expéditeur est imposé (ces appareils écrivent souvent une adresse fantaisiste) et un plafond de 200 messages par jour évite les emballements.", icone: "scanner", kind: "smtp", valeurs: { name: "Scanner", smtp_login: "scanner", force_sender: true, daily_limit: 200 } },
+  { id: "erp", titre: "ERP ou logiciel métier", texte: "Un logiciel qui envoie ses notifications ou ses documents par un serveur SMTP avec authentification.", icone: "apps", kind: "brevo", valeurs: { name: "Logiciel métier", smtp_login: "logiciel" } },
+  { id: "m365", titre: "Boîte Microsoft 365", texte: "Envoi par une boîte Microsoft 365 (la vôtre ou une boîte partagée), avec le message enregistré dans ses Éléments envoyés.", icone: "cloud", kind: "graph", valeurs: { name: "Boîte Microsoft 365", smtp_login: "microsoft" } },
+  { id: "vide", titre: "Profil vide", texte: "Partir de zéro et tout choisir soi-même.", icone: "edit_note", kind: "brevo", valeurs: {} },
+];
+
+function Modeles({ choisir, annuler }: { choisir: (m: Modele) => void; annuler: () => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <h3 className="font-display text-sm font-semibold text-ink">Quel logiciel enverra les e-mails ?</h3>
+        <button type="button" className="btn-secondaire btn-petit" onClick={annuler}>
+          Annuler
+        </button>
+      </div>
+      <p className="text-xs text-slate">Un modèle pré-remplit le formulaire (nom, identifiant, options conseillées). Vous pourrez tout modifier avant d'enregistrer.</p>
+      <ul className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+        {MODELES.map((m) => (
+          <li key={m.id}>
+            <button type="button" className="tuile h-full w-full !items-start text-left" onClick={() => choisir(m)} style={{ "--accent": STYLE_TRANSPORT[m.kind].couleur } as CSSProperties}>
+              <span className="puce-icone">
+                <Icone nom={m.icone} className="text-[20px]" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-ink">{m.titre}</span>
+                <span className="block text-xs text-slate">{m.texte}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function transportParDefaut(kind: TransportConfig["kind"], comptes: AccountView[]): TransportConfig {
   if (kind === "smtp") return { kind, host: "", port: 587, security: "start_tls", username: "", secret_ref: "" };
@@ -74,6 +120,7 @@ export function Profils() {
   const [comptes] = usePolling(() => appeler<AccountView[]>("list_accounts"), 20_000);
   const [ecoutes] = usePolling(() => appeler<ListenerStatus[]>("listeners"), 10_000);
   const [edition, setEdition] = useState<Profile | null>(null);
+  const [choix, setChoix] = useState(false);
 
   const liste = profils ?? [];
   // On arrival, open the first profile (once: closing or deleting afterwards must not force a selection).
@@ -89,7 +136,11 @@ export function Profils() {
       <Titre
         module="profils"
         actions={
-          <button type="button" className="btn-primaire" onClick={() => setEdition({ ...NOUVEAU })}>
+          <button type="button" className="btn-primaire" onClick={() => {
+              setChoix(true);
+              setEdition(null);
+            }}
+          >
             <Icone nom="add" className="text-[18px]" />
             Nouveau profil
           </button>
@@ -103,7 +154,10 @@ export function Profils() {
           {liste.length === 0 && <li className="text-sm text-slate">Aucun profil.</li>}
           {liste.map((p) => (
             <li key={p.id}>
-              <button type="button" className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50 ${edition?.id === p.id ? "bg-brand-50" : ""}`} onClick={() => setEdition(p)}>
+              <button type="button" className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50 ${edition?.id === p.id ? "bg-brand-50" : ""}`} onClick={() => {
+                setChoix(false);
+                setEdition(p);
+              }}>
                 <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{ background: `color-mix(in srgb, ${STYLE_TRANSPORT[p.transport.kind].couleur} 13%, var(--color-white))`, color: STYLE_TRANSPORT[p.transport.kind].couleur }}>
                   <Icone nom={STYLE_TRANSPORT[p.transport.kind].icone} className="text-[18px]" />
                 </span>
@@ -121,7 +175,15 @@ export function Profils() {
           ))}
         </ul>
         <div className="min-w-0 flex-1 overflow-y-auto">
-          {edition ? (
+          {choix ? (
+            <Modeles
+              annuler={() => setChoix(false)}
+              choisir={(m) => {
+                setChoix(false);
+                setEdition({ ...NOUVEAU, ...m.valeurs, transport: transportParDefaut(m.kind, comptes ?? []), copy: m.kind === "graph" ? null : NOUVEAU.copy });
+              }}
+            />
+          ) : edition ? (
             <Editeur
               key={edition.id || "nouveau"}
               depart={edition}
@@ -228,6 +290,13 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
               </button>
             ))}
           </div>
+
+          {t.kind !== "smtp" && (
+            <p className="flex items-center gap-1.5 text-xs text-slate">
+              <Icone nom="straighten" className="text-[16px]" />
+              Taille maximale d'un message (pièces jointes comprises) : {t.kind === "brevo" ? "20 Mo" : "35 Mo"}. Au-delà, le logiciel reçoit tout de suite un refus clair, au lieu d'un échec silencieux.
+            </p>
+          )}
 
           {t.kind === "brevo" && (
             <div className="grid grid-cols-2 gap-3">
@@ -410,8 +479,25 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
 function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatus[] }) {
   const [mdp, setMdp] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
-  const [dest, setDest] = useState("");
+  const [dest, setDest] = useState(() => {
+    try {
+      return localStorage.getItem("mailbridge.adresse-test") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [avis, setAvis] = useState<Avis>(null);
+  const [testId, setTestId] = useState<number | null>(null);
+  // Live result of the test message: sent, archived, delivered, read (Brevo) without leaving the profile.
+  const [resultat] = usePolling(
+    async () => (testId === null ? null : ((await appeler<MessageRecord[]>("list_messages", { profileId: profil.id, text: null, limit: 20 })).find((m) => m.id === testId) ?? null)),
+    3_000,
+    [testId, profil.id],
+  );
+
+  useEffect(() => {
+    setTestId(null);
+  }, [profil.id]);
 
   useEffect(() => {
     appeler<string | null>("local_password", { id: profil.id }).then(setMdp, () => setMdp(null));
@@ -478,13 +564,36 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
             type="button"
             className="btn-secondaire"
             disabled={!dest}
-            onClick={() => appeler<number>("test_profile", { id: profil.id, to: dest }).then(() => setAvis({ type: "ok", texte: "Message de test mis en file : voir l'historique." }), (e) => setAvis({ type: "erreur", texte: messageErreur(e) }))}
+            onClick={() => {
+              try {
+                localStorage.setItem("mailbridge.adresse-test", dest);
+              } catch {
+                /* storage unavailable */
+              }
+              void appeler<number>("test_profile", { id: profil.id, to: dest }).then(
+                (id) => {
+                  setTestId(id);
+                  setAvis(null);
+                },
+                (e) => setAvis({ type: "erreur", texte: messageErreur(e) }),
+              );
+            }}
           >
             <Icone nom="send" className="text-[18px]" />
             Tester
           </button>
         </div>
         <AvisBox avis={avis} />
+        {resultat && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md border border-slate-200 p-3 text-[13px]" role="status">
+            <span className="text-slate">Dernier test :</span>
+            <TransportBadge status={resultat.transport_status} />
+            {resultat.copy_status !== "not_required" && <CopyBadge status={resultat.transport_status === "failed" ? "not_required" : resultat.copy_status} />}
+            {profil.transport.kind === "brevo" && profil.transport.api_secret_ref && <DistributionBadge status={resultat.provider_status} />}
+            {resultat.transport_error && <span className="basis-full text-red-700">{resultat.transport_error}</span>}
+            {resultat.copy_error && <span className="basis-full text-red-700">{resultat.copy_error}</span>}
+          </div>
+        )}
       </Groupe>
     </aside>
   );

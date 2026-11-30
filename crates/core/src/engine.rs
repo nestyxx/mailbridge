@@ -50,6 +50,10 @@ pub struct Settings {
     pub port_smtp: u16,
     /// Desktop notification when a delivery or a copy fails.
     pub notify_failures: bool,
+    /// Morning desktop notification summarising the last 24 hours.
+    pub daily_summary: bool,
+    /// Local hour (0-23) from which the summary is shown, once a day.
+    pub summary_hour: u8,
 }
 
 impl Default for Settings {
@@ -66,8 +70,29 @@ impl Default for Settings {
             port_smtps: 465,
             port_smtp: 25,
             notify_failures: true,
+            daily_summary: true,
+            summary_hour: 8,
         }
     }
+}
+
+/// A profile close to, or at, its 24-hour sending limit.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct QuotaAlert {
+    pub profile: String,
+    pub used: u32,
+    pub limit: u32,
+    pub reached: bool,
+}
+
+/// What happened during the last 24 hours.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DaySummary {
+    pub sent: u32,
+    pub failed: u32,
+    pub copy_failed: u32,
+    pub bounced: u32,
+    pub queued: u32,
 }
 
 /// What `export_config` writes and `import_config` reads.
@@ -881,6 +906,62 @@ impl Engine {
     /// When Sage (or any client) last authenticated with this profile's local login.
     pub fn last_login(&self, profile_id: &str) -> Option<i64> {
         self.store.get_setting(&format!("last_login/{profile_id}")).ok().flatten().and_then(|v| v.parse().ok())
+    }
+
+    /// Profiles that crossed 80 % or 100 % of their 24-hour limit since the last call (each level is announced once; the
+    /// level is forgotten when the usage drops below it, so the next climb is announced again).
+    pub fn quota_alerts(&self) -> Vec<QuotaAlert> {
+        let now = (self.clock)();
+        let mut out = Vec::new();
+        for p in self.store.list_profiles().unwrap_or_default() {
+            let Some(limit) = p.daily_limit.filter(|l| *l > 0) else { continue };
+            let used = self.store.sent_times_since(&p.id, now - 86_400).map(|v| v.len() as u32).unwrap_or(0);
+            let level: u8 = if used >= limit { 2 } else if u64::from(used) * 100 >= u64::from(limit) * 80 { 1 } else { 0 };
+            let key = format!("quota/{}", p.id);
+            let before: u8 = self.store.get_setting(&key).ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0);
+            if level != before {
+                let _ = self.store.set_setting(&key, &level.to_string());
+            }
+            if level > before {
+                out.push(QuotaAlert { profile: p.name.clone(), used, limit, reached: level == 2 });
+            }
+        }
+        out
+    }
+
+    /// Counts for the last 24 hours (by reception time).
+    pub fn day_summary(&self) -> DaySummary {
+        let since = (self.clock)() - 86_400;
+        let mut d = DaySummary::default();
+        for m in self.store.list_messages(None, None, 100_000).unwrap_or_default().into_iter().take_while(|m| m.received_at >= since) {
+            match m.transport_status {
+                TransportStatus::Sent => d.sent += 1,
+                TransportStatus::Failed => d.failed += 1,
+                _ => d.queued += 1,
+            }
+            if m.transport_status == TransportStatus::Sent && m.copy_status == CopyStatus::Failed {
+                d.copy_failed += 1;
+            }
+            if matches!(m.provider_status.as_deref(), Some("hard bounce" | "invalid address" | "blocked" | "marked as spam")) {
+                d.bounced += 1;
+            }
+        }
+        d
+    }
+
+    /// The morning summary, once per local day, from `summary_hour` on, and only when there was something to report.
+    /// `local_hour` / `local_date` come from the caller (the engine has no time-zone knowledge).
+    pub fn summary_due(&self, local_hour: u32, local_date: &str) -> Option<DaySummary> {
+        let s = self.settings().ok()?;
+        if !s.daily_summary || local_hour < u32::from(s.summary_hour.min(23)) {
+            return None;
+        }
+        if self.store.get_setting("summary/last_date").ok().flatten().as_deref() == Some(local_date) {
+            return None;
+        }
+        let _ = self.store.set_setting("summary/last_date", local_date);
+        let d = self.day_summary();
+        (d != DaySummary::default()).then_some(d)
     }
 
     /// Failures the user has not been told about yet (for desktop notifications).

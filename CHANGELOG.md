@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0] - 2026-11-30
+
+### Added
+- First-launch assistant (account, profile, software connected, first message) with live progress, and an illustrated empty state.
+- Profile templates: Sage 50, scanner or copier, ERP, Microsoft 365 mailbox, empty profile.
+- Message size limit per provider (Brevo 20 MB, Microsoft 365 35 MB): the software gets an immediate, explicit `552` instead of a late silent failure.
+- Quota alerts at 80 % and 100 % of a profile's 24-hour limit (desktop notification, once per level).
+- Optional morning summary notification of the last 24 hours.
+- History: period and distribution filters, "clear filters", message timeline ("Parcours"), compact density, keyboard shortcuts (`/`, arrows or `j`/`k`, `Esc`).
+- Test message: the result (sent, archived, delivered, read) is shown live in the profile panel; the test address is remembered.
+- Tray icon shows the number of failures to check.
+- Settings: summary options, keyboard shortcuts, "Soutenir le projet" (Ko-fi, GitHub).
+- Demo mode `?demo=vide` and `?demo=profil` to review the first-launch screens.
+
 ## [0.3.3] - 2026-11-30
 
 ### Added

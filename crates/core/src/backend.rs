@@ -8,7 +8,7 @@ use tokio::sync::Notify;
 
 use crate::graph;
 use crate::mimeinfo;
-use crate::model::{NewMessage, TransportConfig};
+use crate::model::{transport_size_limit, NewMessage, TransportConfig};
 use crate::secrets::SecretStore;
 use crate::smtp::{Backend, Submission};
 use crate::store::Store;
@@ -51,6 +51,11 @@ impl Backend for QueueBackend {
             let _ = self.store.set_setting(&format!("last_login/{}", profile.id), &(self.clock)().to_string());
         }
         ok
+    }
+
+    async fn size_limit(&self, login: &str) -> Option<(usize, String)> {
+        let profile = self.store.profile_by_login(login).ok()??;
+        transport_size_limit(&profile.transport).map(|(n, who)| (n, who.to_string()))
     }
 
     async fn submit(&self, s: Submission) -> Result<String, String> {

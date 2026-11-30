@@ -168,3 +168,13 @@ pub struct Account {
     /// Free-form non-secret JSON (tenant, client id, signed-in address, delegated mailboxes...).
     pub data: serde_json::Value,
 }
+
+/// Largest message (raw MIME, attachments already base64) the provider of a transport accepts: Brevo SMTP 20 MB,
+/// Exchange Online (default send limit) 35 MB. A generic SMTP relay has no known limit.
+pub fn transport_size_limit(t: &TransportConfig) -> Option<(usize, &'static str)> {
+    match t {
+        TransportConfig::Brevo { .. } => Some((20 * 1024 * 1024, "Brevo")),
+        TransportConfig::Graph { .. } => Some((35 * 1024 * 1024, "Microsoft 365")),
+        TransportConfig::Smtp { .. } => None,
+    }
+}

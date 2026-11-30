@@ -314,10 +314,12 @@ fn sync_pause_item(app: &AppHandle) {
 }
 
 /// The app icon with a red dot at the bottom right (something needs attention).
-fn icon_with_dot(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+fn icon_with_dot(base: &tauri::image::Image<'_>, count: usize) -> tauri::image::Image<'static> {
+    // 3x5 bitmap digits (one bit per pixel, row by row): enough to read "1".."9" on a 16-32 px tray icon.
+    const DIGITS: [[u8; 5]; 10] = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
     let (w, h) = (base.width(), base.height());
     let mut px = base.rgba().to_vec();
-    let r = w as f32 * 0.22;
+    let r = w as f32 * 0.30;
     let (cx, cy) = (w as f32 - r - 1.0, h as f32 - r - 1.0);
     for y in 0..h {
         for x in 0..w {
@@ -330,6 +332,27 @@ fn icon_with_dot(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static>
             }
         }
     }
+    // The count inside the dot ("9" for nine or more, a bar-less "+" is unreadable at this size).
+    let glyph = DIGITS[count.min(9)];
+    let scale = ((r * 2.0 / 7.0).floor() as u32).max(1);
+    let (gw, gh) = (3 * scale, 5 * scale);
+    let (ox, oy) = ((cx - gw as f32 / 2.0).round() as i64, (cy - gh as f32 / 2.0).round() as i64);
+    for (row, bits) in glyph.iter().enumerate() {
+        for col in 0..3u32 {
+            if bits & (4 >> col) == 0 {
+                continue;
+            }
+            for dy in 0..scale {
+                for dx in 0..scale {
+                    let (x, y) = (ox + (col * scale + dx) as i64, oy + (row as u32 * scale + dy) as i64);
+                    if x >= 0 && y >= 0 && (x as u32) < w && (y as u32) < h {
+                        let i = ((y as u32 * w + x as u32) * 4) as usize;
+                        px[i..i + 4].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]);
+                    }
+                }
+            }
+        }
+    }
     tauri::image::Image::new_owned(px, w, h)
 }
 
@@ -338,7 +361,7 @@ fn icon_with_dot(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static>
 /// Failures are announced once (the store remembers), again if the user retries and it fails again.
 fn watch_failures(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut dotted = false;
+        let mut shown: usize = 0;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(10));
             let Some(engine) = app.try_state::<Arc<Engine>>() else { continue };
@@ -352,6 +375,36 @@ fn watch_failures(app: AppHandle) {
                 let _ = app.notification().builder().title(format!("MailBridge : {what}")).body(format!("{} → {to}\n{why}", if m.subject.is_empty() { "(sans objet)" } else { &m.subject })).show();
             } else if notify && failures.len() > 1 {
                 let _ = app.notification().builder().title("MailBridge : des envois ont échoué").body(format!("{} messages à vérifier dans l'historique.", failures.len())).show();
+            }
+            if notify {
+                for a in engine.quota_alerts() {
+                    let (title, body) = if a.reached {
+                        ("MailBridge : limite d'envois atteinte".to_string(), format!("Profil « {} » : {} messages sur {} en 24 h. Les suivants attendent et partiront seuls dès qu'une place se libère.", a.profile, a.used, a.limit))
+                    } else {
+                        ("MailBridge : limite d'envois bientôt atteinte".to_string(), format!("Profil « {} » : {} messages sur {} en 24 h.", a.profile, a.used, a.limit))
+                    };
+                    let _ = app.notification().builder().title(title).body(body).show();
+                }
+            }
+            {
+                use chrono::{Local, Timelike};
+                let now = Local::now();
+                if let Some(d) = engine.summary_due(now.hour(), &now.format("%Y-%m-%d").to_string()) {
+                    let mut parts = vec![format!("{} envoyé(s)", d.sent)];
+                    if d.failed > 0 {
+                        parts.push(format!("{} échec(s)", d.failed));
+                    }
+                    if d.copy_failed > 0 {
+                        parts.push(format!("{} copie(s) non archivée(s)", d.copy_failed));
+                    }
+                    if d.bounced > 0 {
+                        parts.push(format!("{} rebond(s)", d.bounced));
+                    }
+                    if d.queued > 0 {
+                        parts.push(format!("{} en attente", d.queued));
+                    }
+                    let _ = app.notification().builder().title("MailBridge : résumé des dernières 24 h").body(parts.join(", ")).show();
+                }
             }
             let bad = engine
                 .store
@@ -371,10 +424,10 @@ fn watch_failures(app: AppHandle) {
                 }
                 let tip = if bad > 0 { format!("MailBridge — {state} — {bad} échec(s) à vérifier") } else { format!("MailBridge — {state}") };
                 let _ = tray.set_tooltip(Some(tip));
-                if (bad > 0) != dotted {
-                    dotted = bad > 0;
+                if bad != shown {
+                    shown = bad;
                     if let Some(base) = app.default_window_icon() {
-                        let _ = tray.set_icon(Some(if dotted { icon_with_dot(base) } else { base.clone() }));
+                        let _ = tray.set_icon(Some(if bad > 0 { icon_with_dot(base, bad) } else { base.clone() }));
                     }
                 }
             }
@@ -444,4 +497,23 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running MailBridge");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::icon_with_dot;
+
+    #[test]
+    fn the_tray_badge_draws_for_any_count_and_size_without_panicking() {
+        for size in [16u32, 24, 32, 64] {
+            let base = tauri::image::Image::new_owned(vec![0x20; (size * size * 4) as usize], size, size);
+            let one = icon_with_dot(&base, 1);
+            let nine = icon_with_dot(&base, 9);
+            assert_ne!(one.rgba(), base.rgba(), "badge drawn at {size}px");
+            assert_ne!(one.rgba(), nine.rgba(), "the digit differs at {size}px");
+            for n in [0usize, 2, 10, 500] {
+                assert_eq!(icon_with_dot(&base, n).rgba().len(), base.rgba().len());
+            }
+        }
+    }
 }
