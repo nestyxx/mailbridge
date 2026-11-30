@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.1] - 2026-11-30
+
+### Fixed
+- Brevo statuses: the background refresh asked too often (every 2 minutes for each message, including those already read) and could hit Brevo's API rate limit, showing a red banner. Lookups now slow down with the age of a message (2 min, 5 min, 30 min, 3 h), read messages are checked at most every 30 minutes for a day, and a rate limit pauses the refresh for 15 minutes without any alarm.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

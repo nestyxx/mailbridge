@@ -76,6 +76,23 @@ impl Default for Settings {
     }
 }
 
+/// Minimum delay between two background lookups of the same message at Brevo, by age: events arrive within a minute or
+/// two, then change rarely (an open, much later a click). Keeps the API usage far below Brevo's rate limits.
+pub fn brevo_gap(age_secs: i64, status: Option<&str>) -> i64 {
+    let gap = match age_secs {
+        a if a < 600 => 120,
+        a if a < 3_600 => 300,
+        a if a < 86_400 => 1_800,
+        _ => 10_800,
+    };
+    // A message already read only waits for a possible click: no need to ask often.
+    if status == Some("opened") {
+        gap.max(1_800)
+    } else {
+        gap
+    }
+}
+
 /// A profile close to, or at, its 24-hour sending limit.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct QuotaAlert {
@@ -365,6 +382,10 @@ pub struct Engine {
     connects: Mutex<HashMap<String, ConnectState>>,
     authority: String,
     brevo_error: Mutex<Option<String>>,
+    /// When each message was last looked up at Brevo (the background refresh asks less and less often as a message ages).
+    brevo_checked: Mutex<HashMap<i64, i64>>,
+    /// No background lookup before this instant (set when Brevo answers "rate limit reached").
+    brevo_backoff_until: std::sync::atomic::AtomicI64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -463,6 +484,8 @@ impl Engine {
             connects: Mutex::new(HashMap::new()),
             authority: cfg.authority,
             brevo_error: Mutex::new(None),
+            brevo_checked: Mutex::new(HashMap::new()),
+            brevo_backoff_until: std::sync::atomic::AtomicI64::new(0),
         });
         engine.restart_listeners().await;
         // Delivery statuses of Brevo messages are refreshed in the background (Brevo reports events a minute or two late).
@@ -864,23 +887,40 @@ impl Engine {
         self.brevo_error.lock().ok().and_then(|g| g.clone())
     }
 
-    /// One pass of the background refresh: messages delivered through Brevo in the last 3 days whose status may still change.
+    /// One pass of the background refresh: messages delivered through Brevo whose status may still change. A message is asked
+    /// about often while it is young and rarely afterwards ([`brevo_gap`]); a rate limit from Brevo pauses everything for a while
+    /// without any alarm (it is not an error of the account).
     pub async fn poll_brevo_statuses(&self) {
-        // "opened" is not final: a click can follow an open, so opened messages keep being refreshed (for 3 days).
         const FINAL: [&str; 7] = ["clicked", "hard bounce", "invalid address", "blocked", "marked as spam", "unsubscribed", "error"];
-        let since = (self.clock)() - 3 * 86_400;
-        let Ok(messages) = self.store.list_sent_since(since) else { return };
+        let now = (self.clock)();
+        if now < self.brevo_backoff_until.load(Ordering::Relaxed) {
+            return;
+        }
+        let Ok(messages) = self.store.list_sent_since(now - 3 * 86_400) else { return };
         let Ok(profiles) = self.store.list_profiles() else { return };
         let mut keys: HashMap<String, Option<String>> = HashMap::new();
         let mut done = 0;
         for m in messages {
-            if m.provider_status.as_deref().is_some_and(|s| FINAL.contains(&s)) {
+            let status = m.provider_status.as_deref();
+            if status.is_some_and(|s| FINAL.contains(&s)) {
+                continue;
+            }
+            let age = now - m.sent_at.unwrap_or(m.received_at);
+            // A message that was opened more than a day ago is not worth asking about for a click any more.
+            if status == Some("opened") && age > 86_400 {
+                continue;
+            }
+            let last = self.brevo_checked.lock().ok().and_then(|g| g.get(&m.id).copied()).unwrap_or(0);
+            if now - last < brevo_gap(age, status) {
                 continue;
             }
             let Some(p) = profiles.iter().find(|p| p.id == m.profile_id) else { continue };
             let TransportConfig::Brevo { api_secret_ref: Some(r), .. } = &p.transport else { continue };
             let key = keys.entry(p.id.clone()).or_insert_with(|| self.secrets.get(r)).clone();
             let (Some(key), Some(pid)) = (key, m.provider_message_id.clone()) else { continue };
+            if let Ok(mut g) = self.brevo_checked.lock() {
+                g.insert(m.id, now);
+            }
             match brevo::message_status(&self.http, brevo::API_BASE, &key, &pid).await {
                 Ok(status) => {
                     self.set_brevo_error(None);
@@ -890,16 +930,22 @@ impl Engine {
                         }
                     }
                 }
+                Err(e) if e.contains("rate limit") => {
+                    // Not an account problem: wait, quietly.
+                    self.brevo_backoff_until.store(now + 15 * 60, Ordering::Relaxed);
+                    self.set_brevo_error(None);
+                    return;
+                }
                 Err(e) => {
                     self.set_brevo_error(Some(e));
                     return; // the same error would repeat for every message
                 }
             }
             done += 1;
-            if done >= 40 {
+            if done >= 20 {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            tokio::time::sleep(Duration::from_millis(700)).await;
         }
     }
 
@@ -1116,5 +1162,26 @@ impl Engine {
     pub fn install_ca(&self, machine: bool) -> Res<()> {
         let ca = self.ca();
         trust::install(&ca.path, &ca.subject, if machine { trust::Scope::LocalMachine } else { trust::Scope::CurrentUser }).map_err(EngineError::Other)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::brevo_gap;
+
+    #[test]
+    fn brevo_lookups_slow_down_as_a_message_ages() {
+        assert_eq!(brevo_gap(60, None), 120);
+        assert_eq!(brevo_gap(1_800, Some("delivered")), 300);
+        assert_eq!(brevo_gap(7_200, Some("delivered")), 1_800);
+        assert_eq!(brevo_gap(3 * 86_400, None), 10_800);
+        // Read already: only a click may follow, ask at most every 30 minutes even when young.
+        assert_eq!(brevo_gap(60, Some("opened")), 1_800);
+        let mut last = 0;
+        for age in [0, 599, 600, 3_599, 3_600, 86_399, 86_400, 300_000] {
+            let g = brevo_gap(age, None);
+            assert!(g >= last, "the delay never shrinks with age");
+            last = g;
+        }
     }
 }
