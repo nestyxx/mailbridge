@@ -4,7 +4,9 @@
 pub mod backend;
 pub mod brevo;
 pub mod mimeinfo;
+pub mod graph;
 pub mod model;
+pub mod oauth;
 pub mod providers;
 pub mod secrets;
 pub mod smtp;
