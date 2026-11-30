@@ -1,0 +1,94 @@
+/**
+ * Demo data for the browser (`npm run web`, then open `/?demo`): lets the UI be reviewed and screenshotted without
+ * the Tauri shell. Everything here is fictional (example.test domains, made-up names).
+ */
+import type { AccountView, CaStatus, ListenerStatus, MessageRecord, Profile, Settings } from "./types";
+
+const NOW = Math.floor(Date.now() / 1000);
+
+const profiles: Profile[] = [
+  {
+    id: "p1",
+    name: "Factures clients",
+    smtp_login: "contact@acme.example.test",
+    transport: { kind: "brevo", smtp_login: "acme-smtp@example.test", smtp_secret_ref: "x", api_secret_ref: "y" },
+    sender_email: "factures@acme.example.test",
+    sender_name: "ACME Factures",
+    copy: { account_id: "m1", mailbox: "compta@acme.example.test" },
+    enabled: true,
+  },
+  {
+    id: "p2",
+    name: "Devis (boîte partagée)",
+    smtp_login: "devis@acme.example.test",
+    transport: { kind: "graph", account_id: "m1", mailbox: "devis@acme.example.test", mode: "send_as" },
+    sender_email: "devis@acme.example.test",
+    sender_name: null,
+    copy: null,
+    enabled: true,
+  },
+];
+
+const base = { mail_from: "factures@acme.example.test", header_from: "factures@acme.example.test", message_id: "", transport_next_at: 0, copy_next_at: 0, provider_message_id: null, transport_error: null, copy_error: null, copied_at: null, provider_status: null };
+const messages: MessageRecord[] = [
+  { ...base, id: 6, profile_id: "p1", received_at: NOW - 90, recipients: ["client.durand@example.test"], subject: "Facture F-2026-0142", size: 184_320, attachments: 1, transport_status: "sent", transport_attempts: 1, sent_at: NOW - 80, copy_status: "pending", copy_attempts: 0 },
+  { ...base, id: 5, profile_id: "p1", received_at: NOW - 3_600, recipients: ["achats@martin-sarl.example.test"], subject: "Facture F-2026-0141", size: 201_472, attachments: 1, transport_status: "sent", transport_attempts: 1, sent_at: NOW - 3_590, copy_status: "done", copy_attempts: 1, copied_at: NOW - 3_580, provider_status: "delivered" },
+  { ...base, id: 4, profile_id: "p1", received_at: NOW - 7_200, recipients: ["compta@bernard.example.test"], subject: "Facture F-2026-0140", size: 176_000, attachments: 1, transport_status: "sent", transport_attempts: 1, sent_at: NOW - 7_190, copy_status: "failed", copy_attempts: 7, copy_error: "Accès refusé (ErrorAccessDenied). L’utilisateur connecté doit avoir accès à cette boîte.", provider_status: "opened" },
+  { ...base, id: 3, profile_id: "p2", received_at: NOW - 86_400, mail_from: "devis@acme.example.test", header_from: "devis@acme.example.test", recipients: ["marie.petit@example.test"], subject: "Devis D-2026-0087", size: 98_304, attachments: 1, transport_status: "sent", transport_attempts: 1, sent_at: NOW - 86_390, copy_status: "not_required", copy_attempts: 0 },
+  { ...base, id: 2, profile_id: "p1", received_at: NOW - 90_000, recipients: ["inconnu@example.test"], subject: "Relance F-2026-0098", size: 52_224, attachments: 0, transport_status: "failed", transport_attempts: 1, sent_at: null, copy_status: "pending", copy_attempts: 0, transport_error: "550 5.1.1 adresse destinataire inexistante" },
+  { ...base, id: 1, profile_id: "p2", received_at: NOW - 172_800, mail_from: "devis@acme.example.test", header_from: "devis@acme.example.test", recipients: ["jean.lefevre@example.test"], subject: "Devis D-2026-0086", size: 91_136, attachments: 1, transport_status: "queued", transport_attempts: 2, transport_next_at: NOW + 600, sent_at: null, copy_status: "not_required", copy_attempts: 0, transport_error: "Microsoft 365 temporairement indisponible (503)" },
+];
+
+const accounts: AccountView[] = [
+  {
+    account: { id: "m1", kind: "m365", label: "Alex Exemple (alex@acme.example.test)" },
+    m365: { client_id: "00000000-0000-0000-0000-000000000000", tenant: "acme.example.test", address: "alex@acme.example.test", display_name: "Alex Exemple", upn: "alex@acme.example.test", aliases: ["a.exemple@acme.example.test"], mailboxes: ["compta@acme.example.test", "devis@acme.example.test"] },
+    connected: true,
+  },
+];
+
+const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90 };
+const listeners: ListenerStatus[] = [
+  { label: "587 · STARTTLS", address: "127.0.0.1:587", error: null },
+  { label: "465 · TLS", address: "127.0.0.1:465", error: null },
+];
+const ca: CaStatus = { path: "C:\\Users\\demo\\AppData\\Roaming\\io.github.mailbridge.app\\tls\\ca.pem", installed_user: true, installed_machine: false };
+const diag = [
+  "2026-01-15T09:12:03Z connection from 127.0.0.1:50512 on port 587",
+  "2026-01-15T09:12:03Z EHLO client=\"SAGE-PC\" tls=false",
+  "2026-01-15T09:12:03Z STARTTLS requested",
+  "2026-01-15T09:12:03Z STARTTLS handshake ok",
+  "2026-01-15T09:12:03Z EHLO client=\"SAGE-PC\" tls=true",
+  "2026-01-15T09:12:03Z AUTH PLAIN login=\"contact@acme.example.test\" result=ok",
+  "2026-01-15T09:12:03Z MAIL FROM domain=acme.example.test size=184320",
+  "2026-01-15T09:12:04Z DATA accepted size=184320 queued_as=6",
+];
+
+export function demoActif(): boolean {
+  return typeof location !== "undefined" && new URLSearchParams(location.search).has("demo");
+}
+
+export function demoAppel(commande: string): unknown {
+  switch (commande) {
+    case "list_profiles":
+      return profiles;
+    case "list_messages":
+      return messages;
+    case "list_accounts":
+      return accounts;
+    case "get_settings":
+      return settings;
+    case "listeners":
+      return listeners;
+    case "ca_status":
+      return ca;
+    case "diag_lines":
+      return diag;
+    case "diag_enabled":
+      return true;
+    case "local_password":
+      return "k7Qm2xWvRt9PcHnB4sYe";
+    default:
+      return null;
+  }
+}

@@ -1,6 +1,10 @@
 import { History, KeyRound, Settings, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BarreTitre } from "./barre-titre";
+import { Comptes } from "./comptes";
+import { Historique } from "./historique";
+import { Profils } from "./profils";
+import { Reglages } from "./reglages";
 import { useTheme, type PreferenceTheme } from "./theme";
 
 type Onglet = "historique" | "profils" | "comptes" | "reglages";
@@ -12,10 +16,13 @@ const ONGLETS: { id: Onglet; libelle: string; icone: typeof History }[] = [
   { id: "reglages", libelle: "Réglages", icone: Settings },
 ];
 
+const CLE_THEME = "mailbridge.theme";
+
 export default function App() {
   const [onglet, setOnglet] = useState<Onglet>("historique");
-  const [theme] = useState<PreferenceTheme>("auto");
+  const [theme, setTheme] = useState<PreferenceTheme>(() => (localStorage.getItem(CLE_THEME) as PreferenceTheme | null) ?? "auto");
   useTheme(theme);
+  useEffect(() => localStorage.setItem(CLE_THEME, theme), [theme]);
 
   return (
     <div className="flex h-full flex-col">
@@ -30,8 +37,10 @@ export default function App() {
           ))}
         </nav>
         <main className="carte-info apparait min-w-0 flex-1 overflow-auto p-5" key={onglet}>
-          <h1 className="titre-serif mb-4 text-[28px] leading-tight">{ONGLETS.find((o) => o.id === onglet)?.libelle}</h1>
-          <p className="text-[color:var(--color-doux)]">À venir.</p>
+          {onglet === "historique" && <Historique />}
+          {onglet === "profils" && <Profils />}
+          {onglet === "comptes" && <Comptes allerAuxReglages={() => setOnglet("reglages")} />}
+          {onglet === "reglages" && <Reglages theme={theme} setTheme={setTheme} />}
         </main>
       </div>
     </div>

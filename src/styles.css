@@ -3,7 +3,7 @@
 /*
  * Design tokens. The component layer (fields, buttons, segments, chips, cards, nav, title bar) is the same family as
  * Hune and the other Tauri apps (same names, radii, transitions, fonts). Only the palette differs: the accent is the
- * Arobase teal (#0b6e8f, light theme / #4db8dd, dark theme) on a neutral blue-grey background, with the Arobase
+ * brand teal (#0b6e8f, light theme / #4db8dd, dark theme) on a neutral blue-grey background, with the brand
  * ink (#16233f) as text colour. The dark theme overrides the tokens through data-theme on <html> (see theme.ts).
  */
 @theme {
@@ -258,6 +258,7 @@ th {
   font-weight: 600;
   background: var(--color-fond);
   color: var(--color-doux);
+  white-space: nowrap;
 }
 .badge-ok {
   background: color-mix(in srgb, var(--color-ok) 14%, transparent);

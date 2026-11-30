@@ -1,10 +1,25 @@
 //! MailBridge: thin Tauri shell over `mailbridge-core`.
+//! Every command forwards to the engine; errors are returned as plain strings for the UI.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use mailbridge_core::engine::{ConnectState, Engine, EngineConfig, ListenerStatus, M365Data, ProfileSecrets, Settings};
+use mailbridge_core::model::{Account, MessageRecord, Profile};
+use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WindowEvent,
+    AppHandle, Manager, State, WindowEvent,
 };
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_opener::OpenerExt;
+
+type Eng<'a> = State<'a, Arc<Engine>>;
+type R<T> = Result<T, String>;
+
+/// Argument added by the autostart entry: the app starts hidden in the notification area.
+const ARG_HIDDEN: &str = "--hidden";
 
 fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -14,11 +29,221 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+// ------------------------------------------------------------------------------------------------ views
+
+#[derive(Serialize)]
+struct AccountView {
+    account: Account,
+    m365: Option<M365Data>,
+    connected: bool,
+}
+
+#[derive(Serialize)]
+struct CaStatus {
+    path: String,
+    installed_user: bool,
+    installed_machine: bool,
+}
+
+// ------------------------------------------------------------------------------------------------ commands
+
+#[tauri::command]
+fn get_settings(e: Eng) -> R<Settings> {
+    e.settings().map_err(err)
+}
+
+#[tauri::command]
+async fn save_settings(e: Eng<'_>, settings: Settings) -> R<Vec<ListenerStatus>> {
+    e.save_settings(settings).await.map_err(err)
+}
+
+#[tauri::command]
+fn listeners(e: Eng) -> Vec<ListenerStatus> {
+    e.listeners()
+}
+
+#[tauri::command]
+fn list_profiles(e: Eng) -> R<Vec<Profile>> {
+    e.store.list_profiles().map_err(err)
+}
+
+#[tauri::command]
+fn save_profile(e: Eng, profile: Profile, secrets: ProfileSecrets) -> R<Profile> {
+    e.save_profile(profile, secrets).map_err(err)
+}
+
+#[tauri::command]
+fn delete_profile(e: Eng, id: String) -> R<()> {
+    e.delete_profile(&id).map_err(err)
+}
+
+#[tauri::command]
+fn local_password(e: Eng, id: String) -> Option<String> {
+    e.local_password(&id)
+}
+
+#[tauri::command]
+fn regenerate_local_password(e: Eng, id: String) -> R<String> {
+    e.regenerate_local_password(&id).map_err(err)
+}
+
+#[tauri::command]
+fn test_profile(e: Eng, id: String, to: String) -> R<i64> {
+    e.enqueue_test(&id, &to).map_err(err)
+}
+
+#[tauri::command]
+async fn list_accounts(e: Eng<'_>) -> R<Vec<AccountView>> {
+    let mut out = vec![];
+    for account in e.store.list_accounts().map_err(err)? {
+        let m365 = serde_json::from_value::<M365Data>(account.data.clone()).ok();
+        let connected = if account.kind == "m365" { e.account_connected(&account.id).await } else { true };
+        out.push(AccountView { account, m365, connected });
+    }
+    Ok(out)
+}
+
+/// Opens the system browser on the Microsoft sign-in page and returns the attempt id to poll.
+#[tauri::command]
+async fn connect_m365(app: AppHandle, e: Eng<'_>) -> R<String> {
+    let engine: Arc<Engine> = e.inner().clone();
+    let (attempt, url) = engine.connect_m365_begin().await.map_err(err)?;
+    app.opener().open_url(url, None::<&str>).map_err(err)?;
+    Ok(attempt)
+}
+
+#[tauri::command]
+fn connect_state(e: Eng, attempt: String) -> Option<ConnectState> {
+    e.connect_state(&attempt)
+}
+
+#[tauri::command]
+async fn add_mailbox(e: Eng<'_>, account_id: String, address: String) -> R<()> {
+    e.add_mailbox(&account_id, &address).await.map_err(err)
+}
+
+#[tauri::command]
+fn remove_mailbox(e: Eng, account_id: String, address: String) -> R<()> {
+    e.remove_mailbox(&account_id, &address).map_err(err)
+}
+
+#[tauri::command]
+async fn probe_mailbox(e: Eng<'_>, account_id: String, address: String) -> R<()> {
+    e.probe_mailbox(&account_id, &address).await.map_err(err)
+}
+
+#[tauri::command]
+async fn send_mailbox_test(e: Eng<'_>, account_id: String, mailbox: String, to: String) -> R<()> {
+    e.send_mailbox_test(&account_id, &mailbox, &to).await.map_err(err)
+}
+
+#[tauri::command]
+fn disconnect_account(e: Eng, id: String) -> R<()> {
+    e.disconnect_account(&id).map_err(err)
+}
+
+#[tauri::command]
+fn list_messages(e: Eng, profile_id: Option<String>, text: Option<String>, limit: Option<i64>) -> R<Vec<MessageRecord>> {
+    e.store.list_messages(profile_id.as_deref(), text.as_deref(), limit.unwrap_or(500)).map_err(err)
+}
+
+#[tauri::command]
+fn resend(e: Eng, id: i64) -> R<()> {
+    e.resend(id).map_err(err)
+}
+
+#[tauri::command]
+fn redo_copy(e: Eng, id: i64) -> R<()> {
+    e.redo_copy(id).map_err(err)
+}
+
+#[tauri::command]
+async fn brevo_status(e: Eng<'_>, id: i64) -> R<Option<String>> {
+    e.refresh_brevo_status(id).await.map_err(err)
+}
+
+/// Writes the history as CSV in the Downloads folder and returns the file path.
+#[tauri::command]
+fn export_csv(app: AppHandle, e: Eng, profile_id: Option<String>, text: Option<String>) -> R<String> {
+    let csv = e.history_csv(profile_id.as_deref(), text.as_deref()).map_err(err)?;
+    let dir = app.path().download_dir().map_err(err)?;
+    let name = format!("mailbridge-history-{}.csv", mailbridge_core::time::iso(now()).replace(':', "-"));
+    let path = dir.join(name);
+    std::fs::write(&path, csv).map_err(err)?;
+    Ok(path.display().to_string())
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+#[tauri::command]
+fn diag_lines(e: Eng) -> Vec<String> {
+    e.diag.lines()
+}
+
+#[tauri::command]
+fn diag_enabled(e: Eng) -> bool {
+    e.diag.enabled()
+}
+
+#[tauri::command]
+fn set_diag(e: Eng, on: bool) {
+    e.diag.set_enabled(on);
+}
+
+#[tauri::command]
+fn clear_diag(e: Eng) {
+    e.diag.clear();
+}
+
+#[tauri::command]
+fn ca_status(e: Eng) -> CaStatus {
+    let (installed_user, installed_machine) = e.ca_installed();
+    CaStatus { path: e.ca_path.display().to_string(), installed_user, installed_machine }
+}
+
+#[tauri::command]
+async fn install_ca(e: Eng<'_>, machine: bool) -> R<()> {
+    let engine: Arc<Engine> = e.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.install_ca(machine)).await.map_err(err)?.map_err(err)
+}
+
+// ------------------------------------------------------------------------------------------------ run
+
+/// Data folder: `MAILBRIDGE_DATA_DIR` overrides the default (isolated instance for screenshots and tests).
+fn data_dir(app: &tauri::App) -> PathBuf {
+    std::env::var_os("MAILBRIDGE_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| app.path().app_data_dir().expect("app data dir"))
+}
+
+#[cfg(windows)]
+fn secret_store() -> Arc<dyn mailbridge_core::secrets::SecretStore> {
+    // The isolated instance keeps its secrets in memory so it never touches the real Credential Manager entries.
+    if std::env::var_os("MAILBRIDGE_DATA_DIR").is_some() {
+        return Arc::new(mailbridge_core::secrets::MemorySecrets::default());
+    }
+    Arc::new(mailbridge_core::secrets::KeyringSecrets::new("MailBridge"))
+}
+
+#[cfg(not(windows))]
+fn secret_store() -> Arc<dyn mailbridge_core::secrets::SecretStore> {
+    Arc::new(mailbridge_core::secrets::MemorySecrets::default())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![ARG_HIDDEN])))
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            let cfg = EngineConfig::new(data_dir(app), secret_store());
+            let engine = tauri::async_runtime::block_on(Engine::start(cfg)).map_err(|e| e.to_string())?;
+            app.manage(engine);
+
             let open = MenuItem::with_id(app, "open", "Ouvrir MailBridge", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -38,6 +263,11 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            if std::env::args().any(|a| a == ARG_HIDDEN) {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             Ok(())
         })
         // Closing the window only hides it: the local SMTP server must keep running.
@@ -47,6 +277,11 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
+        .invoke_handler(tauri::generate_handler![
+            get_settings, save_settings, listeners, list_profiles, save_profile, delete_profile, local_password, regenerate_local_password, test_profile,
+            list_accounts, connect_m365, connect_state, add_mailbox, remove_mailbox, probe_mailbox, send_mailbox_test, disconnect_account,
+            list_messages, resend, redo_copy, brevo_status, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MailBridge");
 }
