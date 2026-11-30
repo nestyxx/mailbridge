@@ -146,3 +146,13 @@ export function ilYA(secs: number | null): string {
   if (d < 86400) return `il y a ${Math.floor(d / 3600)} h`;
   return `il y a ${Math.floor(d / 86400)} j`;
 }
+
+/** Calls `fermer` when Escape is pressed (drawers, dialogs). */
+export function useEchap(actif: boolean, fermer: () => void): void {
+  useEffect(() => {
+    if (!actif) return;
+    const h = (e: KeyboardEvent) => e.key === "Escape" && fermer();
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [actif, fermer]);
+}

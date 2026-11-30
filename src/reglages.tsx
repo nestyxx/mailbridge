@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { appeler, dansTauri } from "./api";
 import { Icone } from "./icone";
+import type { EtatMaj } from "./maj";
 import type { PreferenceTheme } from "./theme";
-import type { CaStatus, ListenerStatus, Settings } from "./types";
+import type { CaStatus, ImportReport, ListenerStatus, Settings } from "./types";
 import { AvisBox, Champ, Groupe, messageErreur, Titre, usePolling, type Avis } from "./ui";
 
-export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme: (t: PreferenceTheme) => void }) {
+export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; setTheme: (t: PreferenceTheme) => void; maj: EtatMaj }) {
   const [charge] = usePolling(() => appeler<Settings>("get_settings"), 60_000);
   const [s, setS] = useState<Settings | null>(null);
   const [ecoutes, setEcoutes] = useState<ListenerStatus[]>([]);
   const [avis, setAvis] = useState<Avis>(null);
   const [auto, setAuto] = useState<boolean | null>(null);
+  const [version, setVersion] = useState("");
   const [ca, rechargerCa] = usePolling(() => appeler<CaStatus>("ca_status"), 15_000);
   const [diagOn, setDiagOn] = useState(false);
   const [lignes, rechargerLignes] = usePolling(() => appeler<string[]>("diag_lines"), 2_000);
@@ -21,7 +23,10 @@ export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme
   useEffect(() => {
     appeler<ListenerStatus[]>("listeners").then(setEcoutes, () => {});
     appeler<boolean>("diag_enabled").then(setDiagOn, () => {});
-    if (dansTauri()) void import("@tauri-apps/plugin-autostart").then((m) => m.isEnabled().then(setAuto, () => {}));
+    if (dansTauri()) {
+      void import("@tauri-apps/plugin-autostart").then((m) => m.isEnabled().then(setAuto, () => {}));
+      void import("@tauri-apps/api/app").then((m) => m.getVersion().then(setVersion, () => {}));
+    }
   }, []);
 
   const enregistrer = async () => {
@@ -50,13 +55,42 @@ export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme
     }
   };
 
+  const exporter = () =>
+    appeler<string>("export_config").then(
+      (p) => setAvis({ type: "ok", texte: `Configuration exportée (sans aucun mot de passe ni clé) : ${p}` }),
+      (e) => setAvis({ type: "erreur", texte: messageErreur(e) }),
+    );
+
+  const importer = async () => {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const chemin = await open({ multiple: false, filters: [{ name: "Configuration MailBridge", extensions: ["json"] }] });
+      if (!chemin || Array.isArray(chemin)) return;
+      const r = await appeler<ImportReport>("import_config", { path: chemin });
+      setS(await appeler<Settings>("get_settings"));
+      setEcoutes(await appeler<ListenerStatus[]>("listeners"));
+      const morceaux = [`${r.added.length} profil(s) importé(s)`];
+      if (r.skipped.length) morceaux.push(`${r.skipped.length} ignoré(s) (identifiant déjà utilisé)`);
+      if (r.to_complete.length) morceaux.push(`à compléter et activer : ${r.to_complete.join(", ")} (mots de passe, clés ou comptes à ressaisir)`);
+      setAvis({ type: "ok", texte: morceaux.join(" · ") + "." });
+    } catch (e) {
+      setAvis({ type: "erreur", texte: messageErreur(e) });
+    }
+  };
+
   if (!s) return <Titre module="reglages">Réglages</Titre>;
-  const maj = (p: Partial<Settings>) => setS({ ...s, ...p });
-  const case_ = (k: "listen_587" | "listen_465" | "listen_25", label: string) => (
-    <label className="flex items-center gap-2 text-[13px]">
-      <input type="checkbox" checked={s[k]} onChange={(e) => maj({ [k]: e.target.checked })} />
-      {label}
-    </label>
+  const maj_ = (p: Partial<Settings>) => setS({ ...s, ...p });
+  const ecoute = (k: "listen_587" | "listen_465" | "listen_25", kp: "port_submission" | "port_smtps" | "port_smtp", libelle: string) => (
+    <div className="flex items-center gap-3">
+      <label className="flex flex-1 items-center gap-2 text-[13px]">
+        <input type="checkbox" checked={s[k]} onChange={(e) => maj_({ [k]: e.target.checked })} />
+        {libelle}
+      </label>
+      <label className="flex items-center gap-2 text-xs text-slate">
+        Port
+        <input className="champ-fin w-[84px] font-mono" type="number" min={1} max={65535} value={s[kp]} disabled={!s[k]} onChange={(e) => maj_({ [kp]: Number(e.target.value) })} />
+      </label>
+    </div>
   );
 
   return (
@@ -76,11 +110,13 @@ export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme
         <AvisBox avis={avis} />
 
         <Groupe titre="Serveur SMTP local" icone="dns">
-          <p className="text-xs text-slate">Écoute uniquement sur 127.0.0.1. La liste de ports de Sage propose 465 et 587.</p>
-          <div className="flex flex-col gap-1.5">
-            {case_("listen_587", "Port 587 (STARTTLS)")}
-            {case_("listen_465", "Port 465 (TLS implicite)")}
-            {case_("listen_25", "Port 25 (STARTTLS), pour les logiciels qui ne connaissent que celui-là")}
+          <p className="text-xs text-slate">
+            Écoute uniquement sur 127.0.0.1, authentification obligatoire. Les ports usuels sont 587 (STARTTLS) et 465 (TLS direct) ; certains logiciels, comme Sage 50, ne proposent que ceux-là. Vous pouvez choisir d'autres numéros.
+          </p>
+          <div className="flex flex-col gap-2">
+            {ecoute("listen_587", "port_submission", "STARTTLS (soumission)")}
+            {ecoute("listen_465", "port_smtps", "TLS direct (SMTPS)")}
+            {ecoute("listen_25", "port_smtp", "STARTTLS, pour les logiciels qui ne connaissent que le port 25")}
           </div>
           <ul className="flex flex-col gap-1 text-[13px]">
             {ecoutes.map((e) => (
@@ -94,18 +130,18 @@ export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme
         </Groupe>
 
         <Groupe titre="Certificat local" icone="verified_user">
-          <p className="text-xs text-slate">Si Sage exige un chiffrement et vérifie le certificat, installez l'autorité locale de MailBridge dans Windows. Elle n'est valable que pour localhost et 127.0.0.1.</p>
+          <p className="text-xs text-slate">Si le logiciel exige un chiffrement et vérifie le certificat, installez l'autorité locale de MailBridge dans Windows. Elle n'est valable que pour localhost et 127.0.0.1.</p>
           {ca && (
             <>
               <p className="flex flex-wrap gap-2">
                 <span className={`badge ${ca.installed_user ? "badge-ok" : ""}`}>Utilisateur courant : {ca.installed_user ? "installé" : "non installé"}</span>
                 <span className={`badge ${ca.installed_machine ? "badge-ok" : ""}`}>Ordinateur : {ca.installed_machine ? "installé" : "non installé"}</span>
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn-secondaire" onClick={() => void installer(false)}>
                   Installer pour l'utilisateur courant
                 </button>
-                <button type="button" className="btn-secondaire" onClick={() => void installer(true)} title="Demande une élévation (UAC). À utiliser si Sage tourne sous un autre compte ou en service.">
+                <button type="button" className="btn-secondaire" onClick={() => void installer(true)} title="Demande une élévation (UAC). À utiliser si le logiciel tourne sous un autre compte ou en service.">
                   Installer pour tout l'ordinateur
                 </button>
               </div>
@@ -117,12 +153,20 @@ export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme
         <Groupe titre="Microsoft 365" icone="cloud">
           <div className="grid grid-cols-2 gap-3">
             <Champ label="Identifiant d'application (client ID)" aide="Inscription d'application Entra de type client public : voir docs/entra-app-registration.md.">
-              <input className="champ-fin w-full" value={s.client_id} onChange={(e) => maj({ client_id: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />
+              <input className="champ-fin w-full" value={s.client_id} onChange={(e) => maj_({ client_id: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />
             </Champ>
             <Champ label="Locataire (tenant)" aide="« organizations » convient à la plupart des cas, sinon l'ID ou le domaine du tenant.">
-              <input className="champ-fin w-full" value={s.tenant} onChange={(e) => maj({ tenant: e.target.value })} />
+              <input className="champ-fin w-full" value={s.tenant} onChange={(e) => maj_({ tenant: e.target.value })} />
             </Champ>
           </div>
+        </Groupe>
+
+        <Groupe titre="Notifications" icone="notifications">
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={s.notify_failures} onChange={(e) => maj_({ notify_failures: e.target.checked })} />
+            Me prévenir par une notification Windows quand un envoi ou une copie échoue
+          </label>
+          <p className="text-xs text-slate">Une seule notification par échec. L'icône de la zone de notification reçoit aussi un point rouge tant qu'un échec n'est pas traité.</p>
         </Groupe>
 
         <Groupe titre="Apparence" icone="palette">
@@ -151,12 +195,47 @@ export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme
             </label>
           )}
           <Champ label="Conservation du contenu des messages (jours)" aide="Passé ce délai, le contenu est supprimé ; l'historique garde les métadonnées. 0 = conserver.">
-            <input className="champ-fin w-[120px]" type="number" min={0} value={s.purge_days} onChange={(e) => maj({ purge_days: Number(e.target.value) })} />
+            <input className="champ-fin w-[120px]" type="number" min={0} value={s.purge_days} onChange={(e) => maj_({ purge_days: Number(e.target.value) })} />
           </Champ>
         </Groupe>
 
+        <Groupe titre="Sauvegarde de la configuration" icone="backup">
+          <p className="text-xs text-slate">
+            Exporte les profils et les réglages dans un fichier JSON, pour les retrouver sur un autre poste ou après une réinstallation. <b className="font-medium">Aucun mot de passe, clé ni jeton n'est exporté</b> : à l'import, les profils concernés sont créés désactivés, avec un nouveau mot de passe local, et il faut ressaisir leurs clés.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className="btn-secondaire" onClick={() => void exporter()}>
+              <Icone nom="download" className="text-[18px]" />
+              Exporter la configuration
+            </button>
+            <button type="button" className="btn-secondaire" onClick={() => void importer()}>
+              <Icone nom="upload_file" className="text-[18px]" />
+              Importer…
+            </button>
+          </div>
+        </Groupe>
+
+        <Groupe titre="Mises à jour" icone="system_update">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="flex-1 text-slate">
+              Version {version || "…"}
+              {maj.message ? ` · ${maj.message}` : ""}
+            </span>
+            {maj.maj ? (
+              <button type="button" className="btn-primaire btn-petit" disabled={maj.enCours} onClick={() => void maj.installer()}>
+                Mettre à jour
+              </button>
+            ) : (
+              <button type="button" className="btn-secondaire btn-petit" onClick={() => void maj.verifier(true)}>
+                Rechercher une mise à jour
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-slate">Les mises à jour sont vérifiées au démarrage puis toutes les 4 heures. Le paquet est signé : l'application refuse tout fichier non signé par Arobase.</p>
+        </Groupe>
+
         <Groupe titre="Diagnostic SMTP" icone="bug_report">
-          <p className="text-xs text-slate">Journalise le dialogue avec Sage (EHLO, STARTTLS, AUTH, MAIL FROM, taille) pour voir ce qu'il tolère. Jamais de contenu de message, de mot de passe ni d'adresse complète.</p>
+          <p className="text-xs text-slate">Journalise le dialogue avec le logiciel (EHLO, STARTTLS, AUTH, MAIL FROM, taille) pour voir ce qu'il tolère. Jamais de contenu de message, de mot de passe ni d'adresse complète.</p>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-[13px]">
               <input

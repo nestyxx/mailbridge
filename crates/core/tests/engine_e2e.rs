@@ -51,6 +51,7 @@ fn smtp_profile(upstream_port: u16) -> Profile {
         transport: TransportConfig::Smtp { host: "127.0.0.1".into(), port: upstream_port, security: SmtpSecurity::None, username: "up-user".into(), secret_ref: String::new() },
         sender_email: "document@example.test".into(),
         sender_name: None,
+        force_sender: false,
         copy: None,
         enabled: true,
     }
@@ -74,7 +75,7 @@ async fn a_message_submitted_locally_reaches_the_upstream_exactly_once() {
 
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
-    cfg.ports = Ports { submission: 0, smtps: 0, smtp: 0 };
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
     let engine = Engine::start(cfg).await.unwrap();
 
     let profile = engine.save_profile(smtp_profile(up_port), ProfileSecrets { smtp_password: Some("up-pass".into()), ..Default::default() }).unwrap();
@@ -112,7 +113,7 @@ async fn a_message_submitted_locally_reaches_the_upstream_exactly_once() {
 async fn wrong_local_password_is_refused_and_nothing_is_queued() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
-    cfg.ports = Ports { submission: 0, smtps: 0, smtp: 0 };
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
     let engine = Engine::start(cfg).await.unwrap();
     engine.save_profile(smtp_profile(1), ProfileSecrets { smtp_password: Some("x".into()), ..Default::default() }).unwrap();
     let addr = engine.listeners()[0].address.clone().unwrap();
@@ -129,7 +130,7 @@ async fn profile_validation_and_secret_hygiene() {
     let dir = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecrets::default());
     let mut cfg = EngineConfig::new(dir.path().to_path_buf(), secrets.clone());
-    cfg.ports = Ports { submission: 0, smtps: 0, smtp: 0 };
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
     let engine = Engine::start(cfg).await.unwrap();
 
     let mut bad = smtp_profile(25);
@@ -154,7 +155,7 @@ async fn profile_validation_and_secret_hygiene() {
 async fn graph_profiles_cannot_also_request_a_copy_and_unknown_mailboxes_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
-    cfg.ports = Ports { submission: 0, smtps: 0, smtp: 0 };
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
     let engine = Engine::start(cfg).await.unwrap();
     let mut p = smtp_profile(25);
     p.copy = Some(CopyConfig { account_id: "nope".into(), mailbox: "x@example.test".into() });
@@ -170,4 +171,73 @@ fn the_attachment_test_message_is_valid_mime_with_one_attachment() {
     assert_eq!(info.attachments, 1);
     assert_eq!(m.attachments, 1);
     assert!(m.raw.len() > 10 * 1024 && info.from == "document@example.test" && info.message_id.ends_with("@mailbridge.local>"));
+}
+
+#[tokio::test]
+async fn pause_holds_delivery_and_resume_delivers_once() {
+    let upstream = Arc::new(Upstream::default());
+    let up = smtp::start(&[ListenerSpec { addr: "127.0.0.1:0".parse().unwrap(), implicit_tls: false }], ServerOptions::default(), upstream.clone(), Arc::new(NoDiagnostics)).await;
+    let up_port = up.bound[0].1.clone().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
+    let engine = Engine::start(cfg).await.unwrap();
+    let profile = engine.save_profile(smtp_profile(up_port), ProfileSecrets { smtp_password: Some("up-pass".into()), ..Default::default() }).unwrap();
+
+    engine.set_paused(true).unwrap();
+    assert!(engine.paused());
+    let id = engine.enqueue_test(&profile.id, "customer@example.test").unwrap();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(upstream.0.lock().unwrap().is_empty(), "nothing is sent while paused");
+    assert_eq!(engine.store.get_message(id).unwrap().unwrap().transport_status, TransportStatus::Queued);
+
+    engine.set_paused(false).unwrap();
+    wait_for(|| upstream.0.lock().unwrap().len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(upstream.0.lock().unwrap().len(), 1, "delivered exactly once after resuming");
+}
+
+#[tokio::test]
+async fn ports_are_validated_and_reported_with_their_real_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+    cfg.ports = None; // the settings decide
+    let engine = Engine::start(cfg).await.unwrap();
+    let mut s = engine.settings().unwrap();
+    s.listen_587 = true;
+    s.listen_465 = true;
+    s.listen_25 = false;
+    s.port_submission = 24_587;
+    s.port_smtps = 24_587;
+    assert!(engine.save_settings(s.clone()).await.is_err(), "two listeners on one port are refused");
+    s.port_smtps = 24_465;
+    let status = engine.save_settings(s).await.unwrap();
+    assert_eq!(status.len(), 2);
+    assert!(status.iter().any(|l| l.label == "24587 · STARTTLS" && l.address.is_some()), "{status:?}");
+    assert!(status.iter().any(|l| l.label == "24465 · TLS" && l.address.is_some()), "{status:?}");
+}
+
+#[tokio::test]
+async fn exported_configuration_has_no_secrets_and_imports_as_disabled_profiles() {
+    let make = || async {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+        cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
+        (Engine::start(cfg).await.unwrap(), dir)
+    };
+    let (a, _da) = make().await;
+    a.save_profile(smtp_profile(25), ProfileSecrets { smtp_password: Some("topsecret-smtp".into()), ..Default::default() }).unwrap();
+    let json = a.export_config().unwrap();
+    assert!(!json.contains("topsecret-smtp") && !json.contains(&a.local_password(&a.store.list_profiles().unwrap()[0].id).unwrap()), "no secret in the export");
+
+    let (b, _db) = make().await;
+    let report = b.import_config(&json).await.unwrap();
+    assert_eq!(report.added, ["Test profile"]);
+    assert_eq!(report.to_complete, ["Test profile"], "its SMTP password is missing on this installation");
+    let p = b.store.list_profiles().unwrap().remove(0);
+    assert!(!p.enabled);
+    assert!(b.local_password(&p.id).is_some(), "a fresh local password is generated");
+    let again = b.import_config(&json).await.unwrap();
+    assert_eq!(again.skipped, ["Test profile"], "an existing SMTP login is never overwritten");
+    assert!(b.import_config("{\"nope\": 1}").await.is_err());
 }
