@@ -1,8 +1,8 @@
-import { Eye, EyeOff, KeyRound, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { appeler } from "./api";
+import { Icone } from "./icone";
 import type { AccountView, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
-import { AvisBox, BoutonCopier, Champ, messageErreur, Titre, usePolling, type Avis } from "./ui";
+import { AvisBox, BoutonCopier, Champ, Groupe, messageErreur, Titre, usePolling, type Avis } from "./ui";
 
 const NOUVEAU: Profile = {
   id: "",
@@ -24,6 +24,8 @@ function transportParDefaut(kind: TransportConfig["kind"], comptes: AccountView[
   return { kind: "brevo", smtp_login: "", smtp_secret_ref: "", api_secret_ref: null };
 }
 
+const NOM_TRANSPORT = { brevo: "Brevo", graph: "Microsoft 365", smtp: "SMTP" } as const;
+
 export function Profils() {
   const [profils, recharger] = usePolling(() => appeler<Profile[]>("list_profiles"), 5_000);
   const [comptes] = usePolling(() => appeler<AccountView[]>("list_accounts"), 20_000);
@@ -32,42 +34,54 @@ export function Profils() {
 
   const liste = profils ?? [];
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <Titre
+        module="profils"
         actions={
-          <button className="bouton bouton-actif" onClick={() => setEdition({ ...NOUVEAU })}>
-            <Plus size={14} />
+          <button type="button" className="btn-primaire" onClick={() => setEdition({ ...NOUVEAU })}>
+            <Icone nom="add" className="text-[18px]" />
             Nouveau profil
           </button>
         }
       >
-        Profils d’envoi
+        Profils d'envoi
       </Titre>
-      <p className="mb-3 text-[13px] text-[color:var(--color-doux)]">
-        Un profil relie un identifiant SMTP local (celui que vous saisissez dans Sage) à un moyen d’envoi : Microsoft 365, Brevo ou un serveur SMTP.
-      </p>
-      <div className="flex min-h-0 flex-1 gap-3">
-        <ul className="flex w-[260px] shrink-0 flex-col gap-2 overflow-auto">
-          {liste.length === 0 && <li className="text-[color:var(--color-doux)]">Aucun profil.</li>}
+      <p className="pt-3 text-sm text-slate">Un profil relie un identifiant SMTP local (celui que vous saisissez dans Sage) à un moyen d'envoi : Microsoft 365, Brevo ou un serveur SMTP.</p>
+      <div className="flex min-h-0 flex-1 gap-5 pt-4">
+        <ul className="flex w-[230px] shrink-0 flex-col gap-1 overflow-y-auto">
+          {liste.length === 0 && <li className="text-sm text-slate">Aucun profil.</li>}
           {liste.map((p) => (
             <li key={p.id}>
-              <button className={`carte-info w-full p-3 text-left ${edition?.id === p.id ? "!border-[color:var(--color-accent)]" : ""}`} onClick={() => setEdition(p)}>
-                <p className="font-semibold">{p.name}</p>
-                <p className="truncate text-[12px] text-[color:var(--color-doux)]">{p.smtp_login}</p>
-                <p className="mt-1 flex gap-1 text-[11px]">
-                  <span className="badge">{p.transport.kind === "graph" ? "Microsoft 365" : p.transport.kind === "brevo" ? "Brevo" : "SMTP"}</span>
-                  {p.copy && <span className="badge">+ copie Exchange</span>}
+              <button type="button" className={`w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-slate-50 ${edition?.id === p.id ? "bg-brand-50" : ""}`} onClick={() => setEdition(p)}>
+                <p className="truncate text-sm font-medium text-ink">{p.name}</p>
+                <p className="truncate text-xs text-slate">{p.smtp_login}</p>
+                <p className="mt-1 flex flex-wrap gap-1">
+                  <span className="badge">{NOM_TRANSPORT[p.transport.kind]}</span>
+                  {p.copy && <span className="badge badge-attente">+ copie Exchange</span>}
                   {!p.enabled && <span className="badge badge-erreur">Désactivé</span>}
                 </p>
               </button>
             </li>
           ))}
         </ul>
-        <div className="min-w-0 flex-1 overflow-auto">
+        <div className="min-w-0 flex-1 overflow-y-auto">
           {edition ? (
-            <Editeur key={edition.id || "nouveau"} depart={edition} comptes={comptes ?? []} ecoutes={ecoutes ?? []} apres={(p) => { recharger(); setEdition(p); }} fermer={() => { recharger(); setEdition(null); }} />
+            <Editeur
+              key={edition.id || "nouveau"}
+              depart={edition}
+              comptes={comptes ?? []}
+              ecoutes={ecoutes ?? []}
+              apres={(p) => {
+                recharger();
+                setEdition(p);
+              }}
+              fermer={() => {
+                recharger();
+                setEdition(null);
+              }}
+            />
           ) : (
-            <p className="text-[color:var(--color-doux)]">Sélectionnez un profil ou créez-en un.</p>
+            <p className="text-sm text-slate">Sélectionnez un profil ou créez-en un.</p>
           )}
         </div>
       </div>
@@ -107,89 +121,89 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
     }
   };
 
+  const champ = "champ-fin w-full";
   return (
-    <div className="flex flex-col gap-4 xl:flex-row">
+    <div className="flex flex-col gap-6 xl:flex-row">
       <form
-        className="carte-info flex min-w-0 flex-1 flex-col gap-3 p-4"
+        className="flex min-w-0 flex-1 flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();
           void enregistrer();
         }}
       >
-        <h2 className="titre-serif text-[22px]">{nouveau ? "Nouveau profil" : p.name}</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <Champ label="Nom du profil">
-            <input className="champ" value={p.name} onChange={(e) => maj({ name: e.target.value })} required />
-          </Champ>
-          <Champ label="Identifiant SMTP local" aide="À saisir dans Sage, champ « Identifiant ». Un identifiant = un profil.">
-            <input className="champ" value={p.smtp_login} onChange={(e) => maj({ smtp_login: e.target.value })} required />
-          </Champ>
-          <Champ label="Adresse expéditrice" aide="Doit être autorisée chez le fournisseur (expéditeur validé Brevo, boîte Exchange…).">
-            <input className="champ" type="email" value={p.sender_email} onChange={(e) => maj({ sender_email: e.target.value })} required />
-          </Champ>
-          <Champ label="Nom affiché (facultatif)">
-            <input className="champ" value={p.sender_name ?? ""} onChange={(e) => maj({ sender_name: e.target.value || null })} />
-          </Champ>
-        </div>
+        <Groupe titre={nouveau ? "Nouveau profil" : p.name} icone="alternate_email">
+          <div className="grid grid-cols-2 gap-3">
+            <Champ label="Nom du profil">
+              <input className={champ} value={p.name} onChange={(e) => maj({ name: e.target.value })} required />
+            </Champ>
+            <Champ label="Identifiant SMTP local" aide="À saisir dans Sage, champ « Identifiant ». Un identifiant = un profil.">
+              <input className={champ} value={p.smtp_login} onChange={(e) => maj({ smtp_login: e.target.value })} required />
+            </Champ>
+            <Champ label="Adresse expéditrice" aide="Doit être autorisée chez le fournisseur (expéditeur validé Brevo, boîte Exchange…).">
+              <input className={champ} type="email" value={p.sender_email} onChange={(e) => maj({ sender_email: e.target.value })} required />
+            </Champ>
+            <Champ label="Nom affiché (facultatif)">
+              <input className={champ} value={p.sender_name ?? ""} onChange={(e) => maj({ sender_name: e.target.value || null })} />
+            </Champ>
+          </div>
+        </Groupe>
 
-        <Champ label="Moyen d’envoi">
-          <div className="segments self-start" role="group" aria-label="Moyen d’envoi">
+        <Groupe titre="Moyen d'envoi" icone="send">
+          <div className="groupe-onglets self-start" role="group" aria-label="Moyen d'envoi">
             {(["brevo", "graph", "smtp"] as const).map((k) => (
-              <button type="button" key={k} className="segment" aria-pressed={t.kind === k} onClick={() => setP((x) => ({ ...x, transport: transportParDefaut(k, comptes), copy: k === "graph" ? null : x.copy }))}>
-                {k === "brevo" ? "Brevo" : k === "graph" ? "Microsoft 365" : "SMTP"}
+              <button type="button" key={k} className={`tab-item${t.kind === k ? " actif" : ""}`} aria-pressed={t.kind === k} onClick={() => setP((x) => ({ ...x, transport: transportParDefaut(k, comptes), copy: k === "graph" ? null : x.copy }))}>
+                {NOM_TRANSPORT[k]}
               </button>
             ))}
           </div>
-        </Champ>
 
-        {t.kind === "brevo" && (
-          <div className="grid grid-cols-2 gap-3">
-            <Champ label="Identifiant SMTP Brevo" aide="Serveur smtp-relay.brevo.com, port 587.">
-              <input className="champ" value={t.smtp_login} onChange={(e) => majTransport({ smtp_login: e.target.value })} required />
-            </Champ>
-            <Champ label="Clé SMTP Brevo" aide={nouveau ? undefined : "Laisser vide pour conserver la clé enregistrée."}>
-              <input className="champ" type="password" autoComplete="off" value={sec.brevo_smtp_key ?? ""} onChange={(e) => setSec({ ...sec, brevo_smtp_key: e.target.value || undefined })} />
-            </Champ>
-            <Champ label="Clé API Brevo (facultatif)" aide="Sert uniquement à lire le statut de distribution (délivré, ouvert, rebond…).">
-              <input className="champ" type="password" autoComplete="off" placeholder={t.api_secret_ref ? "(enregistrée)" : ""} value={sec.brevo_api_key ?? ""} onChange={(e) => setSec({ ...sec, brevo_api_key: e.target.value })} />
-            </Champ>
-          </div>
-        )}
-
-        {t.kind === "smtp" && (
-          <div className="grid grid-cols-2 gap-3">
-            <Champ label="Serveur">
-              <input className="champ" value={t.host} onChange={(e) => majTransport({ host: e.target.value })} required />
-            </Champ>
-            <div className="grid grid-cols-[100px_1fr] gap-3">
-              <Champ label="Port">
-                <input className="champ" type="number" value={t.port} onChange={(e) => majTransport({ port: Number(e.target.value) })} required />
+          {t.kind === "brevo" && (
+            <div className="grid grid-cols-2 gap-3">
+              <Champ label="Identifiant SMTP Brevo" aide="Serveur smtp-relay.brevo.com, port 587.">
+                <input className={champ} value={t.smtp_login} onChange={(e) => majTransport({ smtp_login: e.target.value })} required />
               </Champ>
-              <Champ label="Chiffrement">
-                <select className="champ" value={t.security} onChange={(e) => majTransport({ security: e.target.value as SmtpSecurity })}>
-                  <option value="start_tls">STARTTLS</option>
-                  <option value="implicit">TLS implicite</option>
-                  <option value="none">Aucun</option>
-                </select>
+              <Champ label="Clé SMTP Brevo" aide={nouveau ? undefined : "Laisser vide pour conserver la clé enregistrée."}>
+                <input className={champ} type="password" autoComplete="off" value={sec.brevo_smtp_key ?? ""} onChange={(e) => setSec({ ...sec, brevo_smtp_key: e.target.value || undefined })} />
+              </Champ>
+              <Champ label="Clé API Brevo (facultatif)" aide="Sert uniquement à lire le statut de distribution (délivré, ouvert, rebond…).">
+                <input className={champ} type="password" autoComplete="off" placeholder={t.api_secret_ref ? "(enregistrée)" : ""} value={sec.brevo_api_key ?? ""} onChange={(e) => setSec({ ...sec, brevo_api_key: e.target.value })} />
               </Champ>
             </div>
-            <Champ label="Identifiant">
-              <input className="champ" value={t.username} onChange={(e) => majTransport({ username: e.target.value })} />
-            </Champ>
-            <Champ label="Mot de passe" aide={nouveau ? undefined : "Laisser vide pour conserver le mot de passe enregistré."}>
-              <input className="champ" type="password" autoComplete="off" value={sec.smtp_password ?? ""} onChange={(e) => setSec({ ...sec, smtp_password: e.target.value || undefined })} />
-            </Champ>
-          </div>
-        )}
+          )}
 
-        {t.kind === "graph" && (
-          <div className="grid grid-cols-3 gap-3">
-            {m365.length === 0 ? (
-              <p className="col-span-3 text-[13px] text-[color:var(--color-doux)]">Connectez d’abord un compte Microsoft 365 dans l’onglet Comptes.</p>
+          {t.kind === "smtp" && (
+            <div className="grid grid-cols-2 gap-3">
+              <Champ label="Serveur">
+                <input className={champ} value={t.host} onChange={(e) => majTransport({ host: e.target.value })} required />
+              </Champ>
+              <div className="grid grid-cols-[96px_1fr] gap-3">
+                <Champ label="Port">
+                  <input className={champ} type="number" value={t.port} onChange={(e) => majTransport({ port: Number(e.target.value) })} required />
+                </Champ>
+                <Champ label="Chiffrement">
+                  <select className={champ} value={t.security} onChange={(e) => majTransport({ security: e.target.value as SmtpSecurity })}>
+                    <option value="start_tls">STARTTLS</option>
+                    <option value="implicit">TLS implicite</option>
+                    <option value="none">Aucun</option>
+                  </select>
+                </Champ>
+              </div>
+              <Champ label="Identifiant">
+                <input className={champ} value={t.username} onChange={(e) => majTransport({ username: e.target.value })} />
+              </Champ>
+              <Champ label="Mot de passe" aide={nouveau ? undefined : "Laisser vide pour conserver le mot de passe enregistré."}>
+                <input className={champ} type="password" autoComplete="off" value={sec.smtp_password ?? ""} onChange={(e) => setSec({ ...sec, smtp_password: e.target.value || undefined })} />
+              </Champ>
+            </div>
+          )}
+
+          {t.kind === "graph" &&
+            (m365.length === 0 ? (
+              <p className="text-sm text-slate">Connectez d'abord un compte Microsoft 365 dans l'onglet Comptes.</p>
             ) : (
-              <>
+              <div className="grid grid-cols-3 gap-3">
                 <Champ label="Compte">
-                  <select className="champ" value={t.account_id} onChange={(e) => majTransport({ account_id: e.target.value, mailbox: toutesBoites(e.target.value)[0] ?? "" })}>
+                  <select className={champ} value={t.account_id} onChange={(e) => majTransport({ account_id: e.target.value, mailbox: toutesBoites(e.target.value)[0] ?? "" })}>
                     {m365.map((c) => (
                       <option key={c.account.id} value={c.account.id}>
                         {c.m365!.address}
@@ -197,28 +211,26 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
                     ))}
                   </select>
                 </Champ>
-                <Champ label="Boîte d’envoi">
-                  <select className="champ" value={t.mailbox} onChange={(e) => majTransport({ mailbox: e.target.value, mode: e.target.value === boitesDe(t.account_id)?.address ? "own" : t.mode === "own" ? "send_as" : t.mode })}>
+                <Champ label="Boîte d'envoi">
+                  <select className={champ} value={t.mailbox} onChange={(e) => majTransport({ mailbox: e.target.value, mode: e.target.value === boitesDe(t.account_id)?.address ? "own" : t.mode === "own" ? "send_as" : t.mode })}>
                     {toutesBoites(t.account_id).map((b) => (
                       <option key={b}>{b}</option>
                     ))}
                   </select>
                 </Champ>
                 <Champ label="Mode" aide="« Envoyer en tant que » : le destinataire ne voit que la boîte. « De la part de » : il voit aussi votre nom.">
-                  <select className="champ" value={t.mode} onChange={(e) => majTransport({ mode: e.target.value })}>
+                  <select className={champ} value={t.mode} onChange={(e) => majTransport({ mode: e.target.value })}>
                     <option value="own">Ma propre boîte</option>
                     <option value="send_as">Envoyer en tant que</option>
                     <option value="on_behalf">Envoyer de la part de</option>
                   </select>
                 </Champ>
-              </>
-            )}
-          </div>
-        )}
+              </div>
+            ))}
+        </Groupe>
 
         {t.kind !== "graph" && (
-          <fieldset className="rounded-xl border border-[color:var(--color-ligne)] p-3">
-            <legend className="px-1 text-[12px] font-semibold text-[color:var(--color-doux)]">Archivage Exchange</legend>
+          <Groupe titre="Archivage Exchange" icone="inventory_2">
             <label className="flex items-center gap-2 text-[13px]">
               <input
                 type="checkbox"
@@ -226,13 +238,13 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
                 disabled={m365.length === 0}
                 onChange={(e) => maj({ copy: e.target.checked ? { account_id: m365[0].account.id, mailbox: toutesBoites(m365[0].account.id)[0] ?? "" } : null })}
               />
-              Après l’envoi, déposer une copie dans les Éléments envoyés d’une boîte Exchange (sans renvoyer le message)
+              Après l'envoi, déposer une copie dans les Éléments envoyés d'une boîte Exchange (sans renvoyer le message)
             </label>
-            {m365.length === 0 && <p className="mt-1 text-[12px] text-[color:var(--color-doux)]">Nécessite un compte Microsoft 365 connecté.</p>}
+            {m365.length === 0 && <p className="text-xs text-slate">Nécessite un compte Microsoft 365 connecté.</p>}
             {p.copy && (
-              <div className="mt-2 grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <Champ label="Compte">
-                  <select className="champ" value={p.copy.account_id} onChange={(e) => maj({ copy: { account_id: e.target.value, mailbox: toutesBoites(e.target.value)[0] ?? "" } })}>
+                  <select className={champ} value={p.copy.account_id} onChange={(e) => maj({ copy: { account_id: e.target.value, mailbox: toutesBoites(e.target.value)[0] ?? "" } })}>
                     {m365.map((c) => (
                       <option key={c.account.id} value={c.account.id}>
                         {c.m365!.address}
@@ -241,7 +253,7 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
                   </select>
                 </Champ>
                 <Champ label="Boîte à archiver">
-                  <select className="champ" value={p.copy.mailbox} onChange={(e) => maj({ copy: { ...p.copy!, mailbox: e.target.value } })}>
+                  <select className={champ} value={p.copy.mailbox} onChange={(e) => maj({ copy: { ...p.copy!, mailbox: e.target.value } })}>
                     {toutesBoites(p.copy.account_id).map((b) => (
                       <option key={b}>{b}</option>
                     ))}
@@ -249,7 +261,7 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
                 </Champ>
               </div>
             )}
-          </fieldset>
+          </Groupe>
         )}
 
         <label className="flex items-center gap-2 text-[13px]">
@@ -258,23 +270,22 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
         </label>
 
         <div className="flex items-center gap-2">
-          <button className="bouton bouton-actif" disabled={occupe}>
-            <Save size={14} />
+          <button type="submit" className="btn-primaire" disabled={occupe}>
+            <Icone nom="save" className="text-[18px]" />
             Enregistrer
           </button>
-          <button type="button" className="bouton" onClick={fermer}>
+          <button type="button" className="btn-secondaire" onClick={fermer}>
             Fermer
           </button>
           {!nouveau && (
             <button
               type="button"
-              className="bouton bouton-danger ml-auto"
+              className="btn-secondaire btn-danger ml-auto"
               onClick={() => {
-                if (window.confirm(`Supprimer le profil « ${p.name} » ? Sage ne pourra plus envoyer avec cet identifiant.`))
-                  void appeler("delete_profile", { id: p.id }).then(fermer, (e) => setAvis({ type: "erreur", texte: messageErreur(e) }));
+                if (window.confirm(`Supprimer le profil « ${p.name} » ? Sage ne pourra plus envoyer avec cet identifiant.`)) void appeler("delete_profile", { id: p.id }).then(fermer, (e) => setAvis({ type: "erreur", texte: messageErreur(e) }));
               }}
             >
-              <Trash2 size={14} />
+              <Icone nom="delete" className="text-[18px]" />
               Supprimer
             </button>
           )}
@@ -299,9 +310,9 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
 
   const ports = ecoutes.filter((e) => e.address).map((e) => e.label.split(" ")[0]);
   const ligne = (label: string, valeur: string) => (
-    <div className="flex items-center justify-between gap-2 border-b border-[color:var(--color-ligne)] py-1.5 last:border-0">
+    <div className="flex items-center justify-between gap-2 border-b border-slate-100 py-2 last:border-0">
       <div className="min-w-0">
-        <p className="text-[11px] text-[color:var(--color-doux)]">{label}</p>
+        <p className="text-xs text-slate">{label}</p>
         <p className="truncate font-mono text-[13px]">{valeur}</p>
       </div>
       <BoutonCopier valeur={valeur} />
@@ -309,61 +320,56 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
   );
 
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-3 xl:w-[320px]">
-      <section className="carte-info p-4">
-        <h3 className="mb-2 flex items-center gap-2 text-[14px] font-semibold">
-          <KeyRound size={15} /> Configurer Sage 50
-        </h3>
-        <p className="mb-2 text-[12px] text-[color:var(--color-doux)]">Préférences → Paramètres d’envoi d’e-mail → « Utiliser une messagerie web ».</p>
-        {ligne("E-mail", profil.sender_email)}
-        {ligne("Identifiant", profil.smtp_login)}
-        <div className="flex items-center justify-between gap-2 border-b border-[color:var(--color-ligne)] py-1.5">
-          <div className="min-w-0">
-            <p className="text-[11px] text-[color:var(--color-doux)]">Mot de passe (local)</p>
-            <p className="truncate font-mono text-[13px]">{mdp ? (visible ? mdp : "••••••••••••••••••••") : "—"}</p>
+    <aside className="flex w-full shrink-0 flex-col gap-5 xl:w-[300px]">
+      <Groupe titre="Configurer Sage 50" icone="tune">
+        <p className="text-xs text-slate">Préférences → Paramètres d'envoi d'e-mail → « Utiliser une messagerie web ».</p>
+        <div className="flex flex-col">
+          {ligne("E-mail", profil.sender_email)}
+          {ligne("Identifiant", profil.smtp_login)}
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 py-2">
+            <div className="min-w-0">
+              <p className="text-xs text-slate">Mot de passe (local)</p>
+              <p className="truncate font-mono text-[13px]">{mdp ? (visible ? mdp : "••••••••••••••••••••") : "—"}</p>
+            </div>
+            <span className="flex shrink-0 gap-1">
+              <button type="button" className="bouton-champ" aria-label={visible ? "Masquer" : "Afficher"} title={visible ? "Masquer" : "Afficher"} onClick={() => setVisible(!visible)}>
+                <Icone nom={visible ? "visibility_off" : "visibility"} className="text-[18px]" />
+              </button>
+              {mdp && <BoutonCopier valeur={mdp} />}
+            </span>
           </div>
-          <span className="flex gap-1">
-            <button type="button" className="bouton" aria-label={visible ? "Masquer" : "Afficher"} onClick={() => setVisible(!visible)}>
-              {visible ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
-            {mdp && <BoutonCopier valeur={mdp} />}
-          </span>
+          {ligne("Serveur sortant", "127.0.0.1")}
+          {ligne("Port", ports.includes("465") && !ports.includes("587") ? "465" : "587")}
         </div>
-        {ligne("Serveur sortant", "127.0.0.1")}
-        {ligne("Port", ports.includes("465") && !ports.includes("587") ? "465" : "587")}
-        <p className="mt-2 text-[12px] text-[color:var(--color-doux)]">
-          Ports à l’écoute : {ports.length ? ports.join(", ") : "aucun"}. Ce mot de passe n’est pas celui de Microsoft 365 : il est généré par MailBridge.
-        </p>
+        <p className="text-xs text-slate">Ports à l'écoute : {ports.length ? ports.join(", ") : "aucun"}. Ce mot de passe n'est pas celui de Microsoft 365 : il est généré par MailBridge.</p>
         <button
           type="button"
-          className="bouton mt-2"
+          className="btn-secondaire btn-petit self-start"
           onClick={() => {
             if (window.confirm("Générer un nouveau mot de passe local ? Il faudra le ressaisir dans Sage.")) void appeler<string>("regenerate_local_password", { id: profil.id }).then(setMdp, (e) => setAvis({ type: "erreur", texte: messageErreur(e) }));
           }}
         >
+          <Icone nom="autorenew" className="text-[16px]" />
           Régénérer le mot de passe
         </button>
-      </section>
+      </Groupe>
 
-      <section className="carte-info p-4">
-        <h3 className="mb-2 text-[14px] font-semibold">Tester ce profil</h3>
-        <p className="mb-2 text-[12px] text-[color:var(--color-doux)]">Envoie un message de test par le même chemin que Sage (envoi, puis copie Exchange si activée). Le résultat apparaît dans l’historique.</p>
+      <Groupe titre="Tester ce profil" icone="science">
+        <p className="text-xs text-slate">Envoie un message de test par le même chemin que Sage (envoi, puis copie Exchange si activée). Le résultat apparaît dans l'historique.</p>
         <div className="flex gap-2">
-          <input className="champ min-w-0 flex-1" type="email" placeholder="adresse de test" value={dest} onChange={(e) => setDest(e.target.value)} />
+          <input className="champ-fin min-w-0 flex-1" type="email" placeholder="adresse de test" value={dest} onChange={(e) => setDest(e.target.value)} />
           <button
             type="button"
-            className="bouton"
+            className="btn-secondaire"
             disabled={!dest}
-            onClick={() => appeler<number>("test_profile", { id: profil.id, to: dest }).then(() => setAvis({ type: "ok", texte: "Message de test mis en file : voir l’historique." }), (e) => setAvis({ type: "erreur", texte: messageErreur(e) }))}
+            onClick={() => appeler<number>("test_profile", { id: profil.id, to: dest }).then(() => setAvis({ type: "ok", texte: "Message de test mis en file : voir l'historique." }), (e) => setAvis({ type: "erreur", texte: messageErreur(e) }))}
           >
-            <Send size={14} />
+            <Icone nom="send" className="text-[18px]" />
             Tester
           </button>
         </div>
-        <div className="mt-2">
-          <AvisBox avis={avis} />
-        </div>
-      </section>
+        <AvisBox avis={avis} />
+      </Groupe>
     </aside>
   );
 }

@@ -1,42 +1,49 @@
-import { Minus, Square, X } from "lucide-react";
 import { dansTauri } from "./api";
 import { Logo } from "./logo";
+
+const GLYPHE = { fill: "none", stroke: "currentColor", strokeWidth: 1, strokeLinecap: "round", strokeLinejoin: "round", width: 10, height: 10, viewBox: "0 0 10 10", "aria-hidden": true } as const;
 
 async function fenetre() {
   return (await import("@tauri-apps/api/window")).getCurrentWindow();
 }
 
 /**
- * Custom title bar (the window has no Windows frame): logo, name in serif, drag zone and window buttons.
- * Closing only hides the window: the app keeps running in the notification area, because the local SMTP server
- * must stay up for the accounting software.
+ * Integrated title bar (the window has no Windows frame), same as the Softphone: drag to move, window buttons on the
+ * right. Closing only hides the window: the local SMTP server must keep running in the notification area.
  */
 export function BarreTitre() {
-  const dispo = dansTauri();
+  const bouton = "flex h-full w-11 items-center justify-center text-slate transition-colors hover:bg-slate-100 hover:text-ink";
   return (
-    <header data-tauri-drag-region className="flex h-10 shrink-0 select-none items-center justify-between pl-[21px]">
-      <div className="pointer-events-none flex items-center gap-3">
+    <div data-tauri-drag-region className="flex h-8 shrink-0 select-none items-center border-b border-slate-100 bg-slate-50 pl-3">
+      <span className="pointer-events-none mr-2 flex">
         <Logo taille={16} />
-        <span className="titre-serif relative top-[2px] text-[20px] leading-none">MailBridge</span>
-      </div>
-      {dispo && (
-        <div className="flex h-full items-stretch">
-          <button className="bouton-fenetre" aria-label="Réduire" title="Réduire" onClick={() => void fenetre().then((w) => w.minimize())}>
-            <Minus size={16} />
+      </span>
+      <span className="pointer-events-none text-xs font-medium text-slate">MailBridge</span>
+      {dansTauri() && (
+        <div className="ml-auto flex h-full">
+          <button type="button" className={bouton} onClick={() => void fenetre().then((w) => w.minimize())} aria-label="Réduire" title="Réduire">
+            <svg {...GLYPHE}>
+              <path d="M0.5 5h9" />
+            </svg>
           </button>
-          <button className="bouton-fenetre" aria-label="Agrandir" title="Agrandir" onClick={() => void fenetre().then((w) => w.toggleMaximize())}>
-            <Square size={13} />
+          <button type="button" className={bouton} onClick={() => void fenetre().then((w) => w.toggleMaximize())} aria-label="Agrandir" title="Agrandir">
+            <svg {...GLYPHE}>
+              <rect x="0.5" y="0.5" width="9" height="9" rx="1.5" />
+            </svg>
           </button>
           <button
-            className="bouton-fenetre bouton-fenetre-fermer"
+            type="button"
+            className={`${bouton} hover:!bg-red-600 hover:!text-white`}
+            onClick={() => void fenetre().then((w) => w.close())}
             aria-label="Fermer (reste dans la zone de notification)"
             title="Fermer (MailBridge reste dans la zone de notification)"
-            onClick={() => void fenetre().then((w) => w.close())}
           >
-            <X size={16} />
+            <svg {...GLYPHE}>
+              <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
+            </svg>
           </button>
         </div>
       )}
-    </header>
+    </div>
   );
 }

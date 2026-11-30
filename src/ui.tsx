@@ -1,6 +1,14 @@
-import { Check, Copy } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Icone } from "./icone";
 import type { CopyStatus, TransportStatus } from "./types";
+
+/** Colour of each module (menu entry, header rule): the palette of the other Arobase apps. */
+export const ACCENTS: Record<string, string> = {
+  historique: "#2563EB",
+  profils: "#0D9488",
+  comptes: "#7C3AED",
+  reglages: "#64748B",
+};
 
 export function formatDate(secs: number | null): string {
   if (!secs) return "—";
@@ -33,34 +41,52 @@ export function TransportBadge({ status }: { status: TransportStatus }) {
 }
 export function CopyBadge({ status }: { status: CopyStatus }) {
   const s = COPY[status];
-  return status === "not_required" ? <span className="text-[color:var(--color-doux)]">—</span> : <span className={`badge ${s.cls}`}>{s.label}</span>;
+  return status === "not_required" ? <span className="text-slate">—</span> : <span className={`badge ${s.cls}`}>{s.label}</span>;
 }
 
-export function Titre({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+/** Sticky page header: title with a short rule in the module colour, actions on the right. */
+export function Titre({ children, module, actions }: { children: ReactNode; module: keyof typeof ACCENTS; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-center justify-between gap-3">
-      <h1 className="titre-serif text-[28px] leading-tight">{children}</h1>
+    <header className="entete-page" style={{ "--accent": ACCENTS[module] } as CSSProperties}>
+      <h2>{children}</h2>
       <div className="flex items-center gap-2">{actions}</div>
-    </div>
+    </header>
+  );
+}
+
+/** Settings-style group: heading and content, separated from the next group by a light rule. */
+export function Groupe({ titre, icone, children }: { titre: string; icone?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 border-b border-slate-100 pb-5 last:border-b-0">
+      <h3 className="flex items-center gap-1.5 font-display text-sm font-semibold text-ink">
+        {icone && <Icone nom={icone} className="text-[18px] text-slate" />}
+        {titre}
+      </h3>
+      {children}
+    </section>
   );
 }
 
 export function Champ({ label, aide, children }: { label: string; aide?: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-[12px] font-semibold text-[color:var(--color-doux)]">{label}</span>
+      <span className="text-xs text-slate">{label}</span>
       {children}
-      {aide && <span className="text-[12px] text-[color:var(--color-doux)]">{aide}</span>}
+      {aide && <span className="text-xs text-slate">{aide}</span>}
     </label>
   );
 }
 
 export type Avis = { type: "ok" | "erreur"; texte: string } | null;
 
-/** Short-lived message shown under a form or toolbar. */
+/** Inline message (confirmation or error). */
 export function AvisBox({ avis }: { avis: Avis }) {
   if (!avis) return null;
-  return <p className={`badge ${avis.type === "ok" ? "badge-ok" : "badge-erreur"} !whitespace-normal !rounded-xl !px-3 !py-2 !text-[13px] !font-medium`}>{avis.texte}</p>;
+  return (
+    <p role="alert" className={`rounded-md p-3 text-sm ${avis.type === "ok" ? "border border-mint-700/40 bg-mint-50 text-ink" : "bg-red-50 text-red-700"}`}>
+      {avis.texte}
+    </p>
+  );
 }
 
 /** Copy-to-clipboard button with a short "copied" confirmation. */
@@ -68,7 +94,8 @@ export function BoutonCopier({ valeur, libelle = "Copier" }: { valeur: string; l
   const [ok, setOk] = useState(false);
   return (
     <button
-      className="bouton"
+      type="button"
+      className="btn-secondaire btn-petit"
       onClick={() => {
         void navigator.clipboard.writeText(valeur).then(() => {
           setOk(true);
@@ -76,7 +103,7 @@ export function BoutonCopier({ valeur, libelle = "Copier" }: { valeur: string; l
         });
       }}
     >
-      {ok ? <Check size={14} /> : <Copy size={14} />}
+      <Icone nom={ok ? "check" : "content_copy"} className="text-[16px]" />
       {ok ? "Copié" : libelle}
     </button>
   );

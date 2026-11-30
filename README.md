@@ -61,7 +61,7 @@ To run an isolated instance that never touches your real data or Credential Mana
 |---|---|
 | `crates/core` | Everything that is not UI: SMTP server, store, pipeline, providers, OAuth, Graph. Fully testable. |
 | `src-tauri` | Thin Tauri shell: tray, autostart, commands forwarding to the engine. |
-| `src` | React UI (Tailwind 4, same design system as the other Tauri apps of the family). |
+| `src` | React UI (Tailwind 4, Arobase design system shared with the Softphone and the Webgest). |
 | `docs` | Guides. |
 
 ## License

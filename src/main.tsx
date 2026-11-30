@@ -1,12 +1,11 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import "@fontsource-variable/figtree"; // UI font (SIL OFL), bundled: the app works offline
-import "@fontsource-variable/newsreader"; // display font for titles and big numbers (SIL OFL)
+import React from "react";
+import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import "./listes-deroulantes";
 
-createRoot(document.getElementById("racine")!).render(
-  <StrictMode>
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  <React.StrictMode>
     <App />
-  </StrictMode>,
+  </React.StrictMode>,
 );
