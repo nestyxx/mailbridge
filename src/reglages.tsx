@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { appeler, dansTauri } from "./api";
 import { Icone } from "./icone";
+import type { PreferenceTheme } from "./theme";
 import type { CaStatus, ListenerStatus, Settings } from "./types";
 import { AvisBox, Champ, Groupe, messageErreur, Titre, usePolling, type Avis } from "./ui";
 
-export function Reglages() {
+export function Reglages({ theme, setTheme }: { theme: PreferenceTheme; setTheme: (t: PreferenceTheme) => void }) {
   const [charge] = usePolling(() => appeler<Settings>("get_settings"), 60_000);
   const [s, setS] = useState<Settings | null>(null);
   const [ecoutes, setEcoutes] = useState<ListenerStatus[]>([]);
@@ -121,6 +122,24 @@ export function Reglages() {
             <Champ label="Locataire (tenant)" aide="« organizations » convient à la plupart des cas, sinon l'ID ou le domaine du tenant.">
               <input className="champ-fin w-full" value={s.tenant} onChange={(e) => maj({ tenant: e.target.value })} />
             </Champ>
+          </div>
+        </Groupe>
+
+        <Groupe titre="Apparence" icone="palette">
+          <p className="text-xs text-slate">Comme les autres applications Arobase : clair, sombre, ou automatique (suit Windows). Le menu de gauche peut aussi être réduit aux icônes.</p>
+          <div className="groupe-onglets self-start" role="group" aria-label="Thème">
+            {(
+              [
+                ["auto", "Automatique", "brightness_auto"],
+                ["clair", "Clair", "light_mode"],
+                ["sombre", "Sombre", "dark_mode"],
+              ] as const
+            ).map(([id, libelle, icone]) => (
+              <button key={id} type="button" className={`tab-item inline-flex items-center gap-1.5${theme === id ? " actif" : ""}`} aria-pressed={theme === id} onClick={() => setTheme(id)}>
+                <Icone nom={icone} className="text-[16px]" />
+                {libelle}
+              </button>
+            ))}
           </div>
         </Groupe>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
 import type { AccountView, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
@@ -25,6 +25,46 @@ function transportParDefaut(kind: TransportConfig["kind"], comptes: AccountView[
 }
 
 const NOM_TRANSPORT = { brevo: "Brevo", graph: "Microsoft 365", smtp: "SMTP" } as const;
+const STYLE_TRANSPORT = {
+  brevo: { icone: "campaign", couleur: "#0D9488" },
+  graph: { icone: "cloud", couleur: "#2563EB" },
+  smtp: { icone: "dns", couleur: "#64748B" },
+} as const;
+
+/** One-line picture of what happens to a message: software -> MailBridge -> transport -> optional Exchange copy. */
+function Flux({ p }: { p: Profile }) {
+  const t = p.transport;
+  const style = STYLE_TRANSPORT[t.kind];
+  const expediteur = t.kind === "graph" ? t.mailbox : p.sender_email;
+  const fleche = <Icone nom="arrow_forward" className="text-[16px] text-slate" />;
+  return (
+    <div className="flux" aria-label="Chemin d'un message">
+      <span className="etape" style={{ "--accent": "#64748B" } as CSSProperties}>
+        <Icone nom="computer" className="text-[18px]" />
+        Sage <span className="font-mono text-xs text-slate">{p.smtp_login}</span>
+      </span>
+      {fleche}
+      <span className="etape" style={{ "--accent": "#0B6E8F" } as CSSProperties}>
+        <Icone nom="alternate_email" className="text-[18px]" />
+        MailBridge
+      </span>
+      {fleche}
+      <span className="etape" style={{ "--accent": style.couleur } as CSSProperties}>
+        <Icone nom={style.icone} className="text-[18px]" />
+        {NOM_TRANSPORT[t.kind]} <span className="text-xs text-slate">{expediteur}</span>
+      </span>
+      {p.copy && (
+        <>
+          {fleche}
+          <span className="etape" style={{ "--accent": "#7C3AED" } as CSSProperties}>
+            <Icone nom="inventory_2" className="text-[18px]" />
+            Copie dans <span className="text-xs text-slate">{p.copy.mailbox}</span>
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function Profils() {
   const [profils, recharger] = usePolling(() => appeler<Profile[]>("list_profiles"), 5_000);
@@ -52,14 +92,19 @@ export function Profils() {
           {liste.length === 0 && <li className="text-sm text-slate">Aucun profil.</li>}
           {liste.map((p) => (
             <li key={p.id}>
-              <button type="button" className={`w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-slate-50 ${edition?.id === p.id ? "bg-brand-50" : ""}`} onClick={() => setEdition(p)}>
-                <p className="truncate text-sm font-medium text-ink">{p.name}</p>
-                <p className="truncate text-xs text-slate">{p.smtp_login}</p>
-                <p className="mt-1 flex flex-wrap gap-1">
-                  <span className="badge">{NOM_TRANSPORT[p.transport.kind]}</span>
-                  {p.copy && <span className="badge badge-attente">+ copie Exchange</span>}
-                  {!p.enabled && <span className="badge badge-erreur">Désactivé</span>}
-                </p>
+              <button type="button" className={`flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50 ${edition?.id === p.id ? "bg-brand-50" : ""}`} onClick={() => setEdition(p)}>
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md" style={{ background: `color-mix(in srgb, ${STYLE_TRANSPORT[p.transport.kind].couleur} 13%, var(--color-white))`, color: STYLE_TRANSPORT[p.transport.kind].couleur }}>
+                  <Icone nom={STYLE_TRANSPORT[p.transport.kind].icone} className="text-[18px]" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-ink">{p.name}</span>
+                  <span className="block truncate font-mono text-xs text-slate">{p.smtp_login}</span>
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    <span className="badge">{NOM_TRANSPORT[p.transport.kind]}</span>
+                    {p.copy && <span className="badge badge-attente">+ copie Exchange</span>}
+                    {!p.enabled && <span className="badge badge-erreur">Désactivé</span>}
+                  </span>
+                </span>
               </button>
             </li>
           ))}
@@ -123,7 +168,8 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
 
   const champ = "champ-fin w-full";
   return (
-    <div className="flex flex-col gap-6 xl:flex-row">
+    <div className="flex flex-col gap-5">
+      {!nouveau && <AideSage profil={p} ecoutes={ecoutes} />}
       <form
         className="flex min-w-0 flex-1 flex-col gap-5"
         onSubmit={(e) => {
@@ -132,6 +178,7 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
         }}
       >
         <Groupe titre={nouveau ? "Nouveau profil" : p.name} icone="alternate_email">
+          {!nouveau && <Flux p={depart} />}
           <div className="grid grid-cols-2 gap-3">
             <Champ label="Nom du profil">
               <input className={champ} value={p.name} onChange={(e) => maj({ name: e.target.value })} required />
@@ -292,8 +339,6 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
         </div>
         <AvisBox avis={avis} />
       </form>
-
-      {!nouveau && <AideSage profil={p} ecoutes={ecoutes} />}
     </div>
   );
 }
@@ -320,10 +365,10 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
   );
 
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-5 xl:w-[300px]">
+    <aside className="flex w-full shrink-0 flex-col gap-5 rounded-md bg-slate-50 p-4">
       <Groupe titre="Configurer Sage 50" icone="tune">
         <p className="text-xs text-slate">Préférences → Paramètres d'envoi d'e-mail → « Utiliser une messagerie web ».</p>
-        <div className="flex flex-col">
+        <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
           {ligne("E-mail", profil.sender_email)}
           {ligne("Identifiant", profil.smtp_login)}
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 py-2">
