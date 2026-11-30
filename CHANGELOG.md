@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.2] - 2026-11-30
+
+### Changed
+- Windows installer in the Arobase style (header and side panel with the logo, installer icon), like the other apps.
+- The installer stops a running MailBridge before updating or uninstalling, and refreshes the icons afterwards.
+
 ## [0.3.1] - 2026-11-30
 
 ### Fixed
