@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
-import type { AccountView, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
+import type { AccountView, CheckResult, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
 import { AvisBox, BoutonCopier, Champ, Groupe, ilYA, messageErreur, Titre, usePolling, type Avis } from "./ui";
 
 const NOUVEAU: Profile = {
@@ -14,6 +14,8 @@ const NOUVEAU: Profile = {
   copy: null,
   enabled: true,
   force_sender: false,
+  bcc: [],
+  daily_limit: null,
 };
 
 function transportParDefaut(kind: TransportConfig["kind"], comptes: AccountView[]): TransportConfig {
@@ -140,6 +142,8 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
   const [sec, setSec] = useState<ProfileSecrets>({});
   const [avis, setAvis] = useState<Avis>(null);
   const [occupe, setOccupe] = useState(false);
+  const [test, setTest] = useState<CheckResult[] | null>(null);
+  const [testEnCours, setTestEnCours] = useState(false);
   const nouveau = !depart.id;
   const m365 = comptes.filter((c) => c.m365);
   const t = p.transport;
@@ -164,6 +168,18 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
       setAvis({ type: "erreur", texte: messageErreur(e) });
     } finally {
       setOccupe(false);
+    }
+  };
+
+  const tester = async () => {
+    setTestEnCours(true);
+    setTest(null);
+    try {
+      setTest(await appeler<CheckResult[]>("test_transport", { profile: p, secrets: sec }));
+    } catch (e) {
+      setTest([{ label: "Test", ok: false, detail: messageErreur(e) }]);
+    } finally {
+      setTestEnCours(false);
     }
   };
 
@@ -277,6 +293,25 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
             ))}
         </Groupe>
 
+        <div className="flex flex-col gap-2">
+          <button type="button" className="btn-secondaire self-start" disabled={testEnCours} onClick={() => void tester()} title="Se connecte et s'authentifie auprès du fournisseur, sans rien envoyer">
+            <Icone nom="wifi_tethering" className="text-[18px]" />
+            {testEnCours ? "Test en cours…" : "Tester la connexion"}
+          </button>
+          {test && (
+            <ul className="flex flex-col gap-1 text-[13px]">
+              {test.map((r) => (
+                <li key={r.label} className="flex items-start gap-2">
+                  <span className={`badge mt-0.5 ${r.ok ? "badge-ok" : "badge-erreur"}`}>{r.ok ? "OK" : "Échec"}</span>
+                  <span>
+                    <b className="font-medium">{r.label}</b> <span className={r.ok ? "text-slate" : "text-red-700"}>{r.detail}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         {t.kind !== "graph" && (
           <Groupe titre="Archivage Exchange" icone="inventory_2">
             <label className="flex items-center gap-2 text-[13px]">
@@ -311,6 +346,17 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
             )}
           </Groupe>
         )}
+
+        <Groupe titre="Options d'envoi" icone="tune">
+          <div className="grid grid-cols-2 gap-3">
+            <Champ label="Copie cachée systématique (Cci)" aide="Une ou plusieurs adresses (séparées par des virgules) qui reçoivent en silence une copie de chaque message, par exemple une boîte d'archive. Personne ne les voit.">
+              <input className={champ} value={p.bcc.join(", ")} onChange={(e) => maj({ bcc: [e.target.value] })} placeholder="archive@votre-domaine.fr" />
+            </Champ>
+            <Champ label="Limite d'envois par 24 h (facultatif)" aide="Au-delà, les messages attendent et partent automatiquement dès qu'une place se libère. Vide = illimité.">
+              <input className={champ} type="number" min={1} value={p.daily_limit ?? ""} onChange={(e) => maj({ daily_limit: e.target.value === "" ? null : Number(e.target.value) })} placeholder="illimité" />
+            </Champ>
+          </div>
+        </Groupe>
 
         <div className="flex flex-col gap-2">
           <label className="flex items-start gap-2 text-[13px]">

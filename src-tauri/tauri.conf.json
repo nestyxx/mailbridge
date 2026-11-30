@@ -46,7 +46,8 @@
           "French"
         ],
         "displayLanguageSelector": false
-      }
+      },
+      "signCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/signer.ps1 %1"
     },
     "createUpdaterArtifacts": true
   },

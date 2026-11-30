@@ -23,6 +23,8 @@ export interface Profile {
   copy: CopyConfig | null;
   enabled: boolean;
   force_sender: boolean;
+  bcc: string[];
+  daily_limit: number | null;
 }
 
 export interface ProfileSecrets {
@@ -63,6 +65,7 @@ export interface Settings {
   listen_587: boolean;
   listen_465: boolean;
   listen_25: boolean;
+  listen_network: boolean;
   client_id: string;
   tenant: string;
   purge_days: number;
@@ -106,4 +109,15 @@ export interface CaStatus {
   path: string;
   installed_user: boolean;
   installed_machine: boolean;
+}
+
+export interface CheckResult {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface NetworkInfo {
+  hostname: string | null;
+  addresses: string[];
 }

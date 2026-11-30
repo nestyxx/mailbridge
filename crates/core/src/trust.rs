@@ -4,8 +4,6 @@
 
 use std::path::Path;
 
-pub const CA_SUBJECT: &str = "MailBridge local CA";
-
 /// Where to install: the current user's store (no admin needed) or the whole machine (UAC prompt).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -20,19 +18,19 @@ fn certutil(args: &[&str]) -> Result<std::process::Output, String> {
     std::process::Command::new("certutil").args(args).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| format!("certutil: {e}"))
 }
 
-/// True if a certificate named `CA_SUBJECT` is in the Root store of the given scope.
+/// True if a certificate named `subject` is in the Root store of the given scope.
 #[cfg(windows)]
-pub fn is_installed(scope: Scope) -> bool {
+pub fn is_installed(scope: Scope, subject: &str) -> bool {
     let mut args = vec![];
     if scope == Scope::CurrentUser {
         args.push("-user");
     }
-    args.extend(["-store", "Root", CA_SUBJECT]);
+    args.extend(["-store", "Root", subject]);
     certutil(&args).map(|o| o.status.success()).unwrap_or(false)
 }
 
 #[cfg(windows)]
-pub fn install(ca_path: &Path, scope: Scope) -> Result<(), String> {
+pub fn install(ca_path: &Path, subject: &str, scope: Scope) -> Result<(), String> {
     let path = ca_path.to_str().ok_or("invalid certificate path")?;
     match scope {
         Scope::CurrentUser => {
@@ -52,17 +50,17 @@ pub fn install(ca_path: &Path, scope: Scope) -> Result<(), String> {
             if !status.success() {
                 return Err("the elevated installation was cancelled or failed".into());
             }
-            if is_installed(Scope::LocalMachine) { Ok(()) } else { Err("the certificate is not in the machine store (elevation refused?)".into()) }
+            if is_installed(Scope::LocalMachine, subject) { Ok(()) } else { Err("the certificate is not in the machine store (elevation refused?)".into()) }
         }
     }
 }
 
 #[cfg(not(windows))]
-pub fn is_installed(_: Scope) -> bool {
+pub fn is_installed(_: Scope, _: &str) -> bool {
     false
 }
 
 #[cfg(not(windows))]
-pub fn install(_: &Path, _: Scope) -> Result<(), String> {
+pub fn install(_: &Path, _: &str, _: Scope) -> Result<(), String> {
     Err("installing the certificate in the system store is only supported on Windows".into())
 }

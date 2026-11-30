@@ -6,8 +6,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::Notify;
 
+use crate::graph;
 use crate::mimeinfo;
-use crate::model::NewMessage;
+use crate::model::{NewMessage, TransportConfig};
 use crate::secrets::SecretStore;
 use crate::smtp::{Backend, Submission};
 use crate::store::Store;
@@ -60,6 +61,12 @@ impl Backend for QueueBackend {
         } else {
             (s.data, s.mail_from)
         };
+        // Systematic blind copy: extra envelope recipients (nobody sees them). A Graph profile reads its recipients from the
+        // message itself, so it gets a Bcc header instead.
+        let mut recipients = s.recipients;
+        let extra: Vec<String> = profile.bcc.iter().filter(|b| b.contains('@') && !recipients.iter().any(|r| r.eq_ignore_ascii_case(b))).cloned().collect();
+        let data = if !extra.is_empty() && matches!(profile.transport, TransportConfig::Graph { .. }) { graph::prepend_header(&data, "Bcc", &extra.join(", ")) } else { data };
+        recipients.extend(extra);
         let info = mimeinfo::inspect(&data);
         let id = self
             .store
@@ -67,7 +74,7 @@ impl Backend for QueueBackend {
                 &NewMessage {
                     profile_id: profile.id.clone(),
                     mail_from,
-                    recipients: s.recipients,
+                    recipients,
                     subject: info.subject,
                     header_from: info.from,
                     message_id: info.message_id,
@@ -101,6 +108,8 @@ mod tests {
                 sender_email: "s@example.test".into(),
                 sender_name: None,
                 force_sender: false,
+                bcc: vec![],
+                daily_limit: None,
                 copy: copy.then(|| CopyConfig { account_id: "a".into(), mailbox: "m@example.test".into() }),
                 enabled,
             })
@@ -154,6 +163,31 @@ mod tests {
         assert_eq!(m.header_from, "documents@example.test");
         let stored = String::from_utf8(b.store.raw_message(m.id).unwrap().unwrap()).unwrap();
         assert!(stored.contains("Reply-To: someone@elsewhere.test") && stored.ends_with("\r\n\r\nhello"), "{stored}");
+    }
+
+    #[tokio::test]
+    async fn bcc_is_added_to_the_envelope_only_and_never_twice() {
+        let b = backend(false, true);
+        let mut p = b.store.get_profile("p1").unwrap().unwrap();
+        p.bcc = vec!["archive@example.test".into(), "C@example.test".into(), "not-an-address".into()];
+        b.store.upsert_profile(&p).unwrap();
+        let raw = b"From: a@example.test\r\nSubject: S\r\n\r\nbody".to_vec();
+        let id = b.submit(Submission { login: "contact@example.test".into(), mail_from: "a@example.test".into(), recipients: vec!["c@example.test".into()], data: raw.clone() }).await.unwrap();
+        let m = b.store.get_message(id.parse().unwrap()).unwrap().unwrap();
+        assert_eq!(m.recipients, ["c@example.test", "archive@example.test"], "already-present address skipped, invalid one ignored");
+        assert_eq!(b.store.raw_message(m.id).unwrap().unwrap(), raw, "no Bcc header leaks the copy for an SMTP transport");
+    }
+
+    #[tokio::test]
+    async fn bcc_becomes_a_header_for_a_graph_profile() {
+        let b = backend(false, true);
+        let mut p = b.store.get_profile("p1").unwrap().unwrap();
+        p.transport = TransportConfig::Graph { account_id: "a".into(), mailbox: "m@example.test".into(), mode: crate::model::GraphSendMode::SendAs };
+        p.bcc = vec!["archive@example.test".into()];
+        b.store.upsert_profile(&p).unwrap();
+        let id = b.submit(Submission { login: "contact@example.test".into(), mail_from: "a@example.test".into(), recipients: vec!["c@example.test".into()], data: b"Subject: S\r\n\r\nbody".to_vec() }).await.unwrap();
+        let raw = String::from_utf8(b.store.raw_message(id.parse().unwrap()).unwrap().unwrap()).unwrap();
+        assert!(raw.starts_with("Bcc: archive@example.test\r\n"), "{raw}");
     }
 
     #[test]

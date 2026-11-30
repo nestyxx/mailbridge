@@ -52,6 +52,8 @@ fn smtp_profile(upstream_port: u16) -> Profile {
         sender_email: "document@example.test".into(),
         sender_name: None,
         force_sender: false,
+        bcc: vec![],
+        daily_limit: None,
         copy: None,
         enabled: true,
     }
@@ -240,4 +242,81 @@ async fn exported_configuration_has_no_secrets_and_imports_as_disabled_profiles(
     let again = b.import_config(&json).await.unwrap();
     assert_eq!(again.skipped, ["Test profile"], "an existing SMTP login is never overwritten");
     assert!(b.import_config("{\"nope\": 1}").await.is_err());
+}
+
+#[tokio::test]
+async fn connection_test_reports_success_wrong_password_and_unreachable_servers() {
+    // The upstream accepts the login "up-user" / "up-pass" (our own server acting as a provider).
+    let upstream = Arc::new(Upstream::default());
+    let up = smtp::start(&[ListenerSpec { addr: "127.0.0.1:0".parse().unwrap(), implicit_tls: false }], ServerOptions::default(), upstream.clone(), Arc::new(NoDiagnostics)).await;
+    let up_port = up.bound[0].1.clone().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
+    let engine = Engine::start(cfg).await.unwrap();
+
+    let mut p = smtp_profile(up_port);
+    if let TransportConfig::Smtp { username, .. } = &mut p.transport {
+        *username = "up-user".into();
+    }
+    let ok = engine.test_transport(p.clone(), ProfileSecrets { smtp_password: Some("up-pass".into()), ..Default::default() }).await;
+    assert!(ok.len() == 1 && ok[0].ok, "{ok:?}");
+    assert!(upstream.0.lock().unwrap().is_empty(), "testing the connection never sends a message");
+
+    let bad = engine.test_transport(p.clone(), ProfileSecrets { smtp_password: Some("wrong".into()), ..Default::default() }).await;
+    assert!(!bad[0].ok, "wrong password must fail: {bad:?}");
+
+    // A stored secret is used when the form leaves the password empty (editing an existing profile).
+    let saved = engine.save_profile(p.clone(), ProfileSecrets { smtp_password: Some("up-pass".into()), ..Default::default() }).unwrap();
+    let again = engine.test_transport(saved, ProfileSecrets::default()).await;
+    assert!(again[0].ok, "{again:?}");
+
+    let mut dead = smtp_profile(1);
+    if let TransportConfig::Smtp { host, .. } = &mut dead.transport {
+        *host = "127.0.0.1".into();
+    }
+    assert!(!engine.test_transport(dead, ProfileSecrets::default()).await[0].ok, "closed port must fail");
+
+    // Brevo without a key, and an unknown Microsoft 365 account, explain themselves.
+    let mut brevo = smtp_profile(25);
+    brevo.transport = TransportConfig::Brevo { smtp_login: "login".into(), smtp_secret_ref: String::new(), api_secret_ref: None };
+    let r = engine.test_transport(brevo, ProfileSecrets::default()).await;
+    assert!(!r[0].ok && r[0].detail.contains("clé SMTP"), "{r:?}");
+    let mut graph = smtp_profile(25);
+    graph.transport = TransportConfig::Graph { account_id: "nope".into(), mailbox: "m@example.test".into(), mode: GraphSendMode::SendAs };
+    assert!(!engine.test_transport(graph, ProfileSecrets::default()).await[0].ok);
+}
+
+#[tokio::test]
+async fn network_mode_switches_certificate_authority_and_accepts_loopback() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
+    let engine = Engine::start(cfg).await.unwrap();
+    assert_eq!(engine.ca().subject, "MailBridge local CA");
+
+    let mut s = engine.settings().unwrap();
+    s.listen_network = true;
+    let status = engine.save_settings(s.clone()).await.unwrap();
+    assert!(status.iter().all(|l| l.address.as_deref().is_some_and(|a| a.starts_with("0.0.0.0:"))), "bound on all interfaces: {status:?}");
+    assert_eq!(engine.ca().subject, "MailBridge network CA");
+    assert!(engine.ca_path().ends_with("ca-network.pem"));
+    // Still reachable from this computer.
+    let port: u16 = status[0].address.as_ref().unwrap().rsplit(':').next().unwrap().parse().unwrap();
+    let mut c = BufReader::new(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
+    assert!(reply(&mut c).await.starts_with("220"));
+    let exported = engine.export_ca(dir.path()).unwrap();
+    assert!(std::fs::read_to_string(exported).unwrap().contains("BEGIN CERTIFICATE"));
+
+    s.listen_network = false;
+    let status = engine.save_settings(s).await.unwrap();
+    assert!(status.iter().all(|l| l.address.as_deref().is_some_and(|a| a.starts_with("127.0.0.1:"))));
+    assert_eq!(engine.ca().subject, "MailBridge local CA");
+
+    let mut none = engine.settings().unwrap();
+    none.listen_587 = false;
+    none.listen_465 = false;
+    none.listen_25 = false;
+    none.listen_network = true;
+    assert!(engine.save_settings(none).await.is_err(), "network mode needs at least one listener");
 }

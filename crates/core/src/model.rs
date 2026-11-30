@@ -78,6 +78,13 @@ pub struct Profile {
     /// Useful when the software sends with an address the provider does not accept (unverified Brevo sender...).
     #[serde(default)]
     pub force_sender: bool,
+    /// Addresses that silently receive a copy of every message (envelope only: nobody sees them). For a Microsoft 365
+    /// profile a `Bcc:` header is added instead, since Graph reads the recipients from the message.
+    #[serde(default)]
+    pub bcc: Vec<String>,
+    /// Maximum number of messages delivered per rolling 24 hours; the following ones wait. `None` = unlimited.
+    #[serde(default)]
+    pub daily_limit: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

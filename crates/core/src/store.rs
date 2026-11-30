@@ -290,6 +290,23 @@ impl Store {
         }))
     }
 
+    /// Delivery times (unix seconds, ascending) of the messages a profile delivered since `since`.
+    pub fn sent_times_since(&self, profile_id: &str, since: i64) -> Result<Vec<i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT sent_at FROM messages WHERE profile_id = ?1 AND transport_status = 'sent' AND sent_at >= ?2 ORDER BY sent_at")?;
+        let rows = stmt.query_map(params![profile_id, since], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Puts a claimed message back in the queue until `until` **without counting an attempt** (the delivery was not tried).
+    pub fn defer_transport(&self, id: i64, until: i64, reason: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE messages SET transport_status = 'queued', transport_attempts = MAX(transport_attempts - 1, 0), transport_next_at = ?2, transport_error = ?3 WHERE id = ?1",
+            params![id, until, reason],
+        )?;
+        Ok(())
+    }
+
     pub fn transport_succeeded(&self, id: i64, provider_message_id: Option<&str>, now: i64) -> Result<()> {
         self.conn().execute(
             "UPDATE messages SET transport_status = 'sent', transport_error = NULL, provider_message_id = ?2, sent_at = ?3,
@@ -434,6 +451,8 @@ mod tests {
             sender_email: "sender@example.test".into(),
             sender_name: None,
             force_sender: false,
+            bcc: vec![],
+            daily_limit: None,
             copy: None,
             enabled: true,
         }
@@ -564,6 +583,19 @@ mod tests {
         let recent = s.list_sent_since(500).unwrap();
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].provider_message_id.as_deref(), Some("<b@x>"));
+    }
+
+    #[test]
+    fn deferring_does_not_consume_an_attempt() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.insert_message(&new_msg(false), 100).unwrap();
+        let m = s.claim_transport(100).unwrap().unwrap();
+        assert_eq!(m.transport_attempts, 1);
+        s.defer_transport(id, 500, "limit reached").unwrap();
+        let m = s.get_message(id).unwrap().unwrap();
+        assert_eq!((m.transport_status, m.transport_attempts, m.transport_next_at), (TransportStatus::Queued, 0, 500));
+        assert_eq!(m.transport_error.as_deref(), Some("limit reached"));
+        assert!(s.claim_transport(499).unwrap().is_none() && s.claim_transport(500).unwrap().is_some());
     }
 
     #[test]

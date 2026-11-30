@@ -35,6 +35,8 @@ pub struct Settings {
     pub listen_465: bool,
     /// Listen on 25 (STARTTLS), for software that only knows the historical port.
     pub listen_25: bool,
+    /// Also listen on the local network (private addresses only), with a certificate that names this computer.
+    pub listen_network: bool,
     /// Entra application (client) ID of the public client used for Microsoft 365 sign-in.
     pub client_id: String,
     pub tenant: String,
@@ -56,6 +58,7 @@ impl Default for Settings {
             listen_587: true,
             listen_465: true,
             listen_25: false,
+            listen_network: false,
             client_id: String::new(),
             tenant: "organizations".into(),
             purge_days: 90,
@@ -295,12 +298,35 @@ pub struct ProfileSecrets {
     pub brevo_api_key: Option<String>,
 }
 
+/// The certificate authority the server currently relies on (local, or network when listening on the network).
+#[derive(Debug, Clone)]
+pub struct CaInfo {
+    pub path: PathBuf,
+    pub subject: String,
+}
+
+/// What other computers need to know to reach this server.
+#[derive(Debug, Clone, Serialize)]
+pub struct NetworkInfo {
+    pub hostname: Option<String>,
+    pub addresses: Vec<String>,
+}
+
+/// Outcome of one step of "test the connection".
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckResult {
+    pub label: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
 pub struct Engine {
     pub store: Arc<Store>,
     pub secrets: Arc<dyn SecretStore>,
     pub diag: Arc<DiagBuffer>,
     pub data_dir: PathBuf,
-    pub ca_path: PathBuf,
+    ca_local: CaInfo,
+    ca: Mutex<CaInfo>,
     clock: Clock,
     http: reqwest::Client,
     tokens: Arc<M365Tokens>,
@@ -397,7 +423,8 @@ impl Engine {
             secrets: cfg.secrets,
             diag: Arc::new(DiagBuffer::default()),
             data_dir: cfg.data_dir,
-            ca_path: material.ca_path,
+            ca: Mutex::new(CaInfo { path: material.ca_path.clone(), subject: material.ca_subject.clone() }),
+            ca_local: CaInfo { path: material.ca_path, subject: material.ca_subject },
             clock,
             http,
             tokens,
@@ -443,6 +470,9 @@ impl Engine {
                 return invalid(&format!("the {name} port must be between 1 and 65535"));
             }
         }
+        if s.listen_network && !enabled.iter().any(|(on, _, _)| *on) {
+            return invalid("enable at least one listener to listen on the network");
+        }
         let used: Vec<u16> = enabled.iter().filter(|(on, _, _)| *on).map(|(_, p, _)| *p).collect();
         if (1..used.len()).any(|i| used[..i].contains(&used[i])) {
             return invalid("two listeners cannot use the same port");
@@ -462,7 +492,8 @@ impl Engine {
             tokio::time::sleep(Duration::from_millis(50)).await; // let the sockets close before rebinding
         }
         let s = self.settings().unwrap_or_default();
-        let lo = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+        let bind_ip: [u8; 4] = if s.listen_network { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
+        let lo = |port: u16| SocketAddr::from((bind_ip, port));
         let (p_sub, p_smtps, p_smtp) = match self.ports {
             Some(p) => (p.submission, p.smtps, p.smtp),
             None => (s.port_submission, s.port_smtps, s.port_smtp),
@@ -482,7 +513,23 @@ impl Engine {
             kinds.push("STARTTLS");
         }
         let backend = Arc::new(QueueBackend { store: self.store.clone(), secrets: self.secrets.clone(), wake: self.wake.clone(), clock: self.clock.clone() });
-        let opts = ServerOptions { tls: Some(self.tls.clone()), ..Default::default() };
+        // On the network the server presents a certificate that names this computer, signed by the network CA.
+        let (tls, ca) = if s.listen_network {
+            match tls::load_or_create_network(&self.data_dir.join("tls")) {
+                Ok(m) => (m.server_config, CaInfo { path: m.ca_path, subject: m.ca_subject }),
+                Err(e) => {
+                    self.diag.event(&format!("network certificate unavailable, falling back to the local one: {e}"));
+                    (self.tls.clone(), self.ca_local.clone())
+                }
+            }
+        } else {
+            (self.tls.clone(), self.ca_local.clone())
+        };
+        if let Ok(mut g) = self.ca.lock() {
+            *g = ca;
+        }
+        let peer_filter = if s.listen_network { smtp::PeerFilter::PrivateOnly } else { smtp::PeerFilter::Any };
+        let opts = ServerOptions { tls: Some(tls), peer_filter, ..Default::default() };
         let handle = smtp::start(&specs, opts, backend, self.diag.clone()).await;
         let status: Vec<ListenerStatus> = handle
             .bound
@@ -606,6 +653,11 @@ impl Engine {
         if !p.sender_email.contains('@') {
             return invalid("the sender address looks invalid");
         }
+        p.bcc = p.bcc.iter().flat_map(|b| b.split([',', ';'])).map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
+        if let Some(bad) = p.bcc.iter().find(|b| !b.contains('@') || b.contains(char::is_whitespace)) {
+            return invalid(&format!("the blind copy address {bad:?} looks invalid"));
+        }
+        p.daily_limit = p.daily_limit.filter(|n| *n > 0);
         let is_new = p.id.is_empty();
         if is_new {
             p.id = random_token(9);
@@ -694,6 +746,44 @@ impl Engine {
         let id = self.store.insert_message(&test_message(&p, to, (self.clock)()), (self.clock)())?;
         self.wake.notify_one();
         Ok(id)
+    }
+
+    // ---- connection test
+
+    /// "Test the connection" of a profile as typed in the form (secrets left empty fall back to the stored ones): connects and
+    /// authenticates to the transport and checks access to the archive mailbox. Sends nothing.
+    pub async fn test_transport(&self, p: Profile, sec: ProfileSecrets) -> Vec<CheckResult> {
+        let id = p.id.clone();
+        let stored = |prefix: &str| if id.is_empty() { None } else { self.secrets.get(&format!("{prefix}/{id}")) };
+        let result = |label: &str, r: Result<String, String>| match r {
+            Ok(detail) => CheckResult { label: label.into(), ok: true, detail },
+            Err(detail) => CheckResult { label: label.into(), ok: false, detail },
+        };
+        let mut out = vec![];
+        match &p.transport {
+            TransportConfig::Smtp { host, port, security, username, .. } => {
+                let password = sec.smtp_password.clone().or_else(|| stored("smtp")).unwrap_or_default();
+                let t = SmtpOut { host: host.clone(), port: *port, security: *security, username: username.clone(), password, extract_id: false };
+                let msg = if username.is_empty() { "connexion établie (sans authentification)" } else { "connexion et authentification réussies" };
+                out.push(result(&format!("Serveur SMTP {host}:{port}"), t.test().await.map(|_| msg.to_string()).map_err(|e| e.to_string())));
+            }
+            TransportConfig::Brevo { smtp_login, .. } => {
+                match sec.brevo_smtp_key.clone().or_else(|| stored("brevo-smtp")) {
+                    Some(key) => out.push(result("Brevo (SMTP)", SmtpOut::brevo(smtp_login, &key).test().await.map(|_| "connexion et authentification réussies".to_string()).map_err(|e| e.to_string()))),
+                    None => out.push(result("Brevo (SMTP)", Err("saisissez la clé SMTP pour tester".into()))),
+                }
+                if let Some(api) = sec.brevo_api_key.clone().filter(|k| !k.is_empty()).or_else(|| stored("brevo-api")) {
+                    out.push(result("Brevo (clé API)", brevo::check_api_key(&self.http, brevo::API_BASE, &api).await.map(|e| format!("clé valable, compte {e}"))));
+                }
+            }
+            TransportConfig::Graph { account_id, mailbox, .. } => {
+                out.push(result(&format!("Microsoft 365 : {mailbox}"), self.graph.probe_mailbox(account_id, mailbox).await.map(|_| "accès à la boîte vérifié".to_string()).map_err(|e| e.to_string())));
+            }
+        }
+        if let Some(c) = &p.copy {
+            out.push(result(&format!("Archivage : {}", c.mailbox), self.graph.probe_mailbox(&c.account_id, &c.mailbox).await.map(|_| "accès aux Éléments envoyés vérifié".to_string()).map_err(|e| e.to_string())));
+        }
+        out
     }
 
     // ---- history actions
@@ -914,11 +1004,35 @@ impl Engine {
 
     // ---- certificate
 
+    /// Path and name of the authority in use (the network one when listening on the network).
+    pub fn ca(&self) -> CaInfo {
+        self.ca.lock().map(|c| c.clone()).unwrap_or_else(|_| self.ca_local.clone())
+    }
+
+    pub fn ca_path(&self) -> PathBuf {
+        self.ca().path
+    }
+
     pub fn ca_installed(&self) -> (bool, bool) {
-        (trust::is_installed(trust::Scope::CurrentUser), trust::is_installed(trust::Scope::LocalMachine))
+        let ca = self.ca();
+        (trust::is_installed(trust::Scope::CurrentUser, &ca.subject), trust::is_installed(trust::Scope::LocalMachine, &ca.subject))
+    }
+
+    /// This computer's name and private address, to type into the other computers' software.
+    pub fn network_info(&self) -> NetworkInfo {
+        let (hostname, ips) = tls::lan_identity();
+        NetworkInfo { hostname, addresses: ips.iter().map(|i| i.to_string()).collect() }
+    }
+
+    /// Copies the certificate authority in use to `dir` as `mailbridge-ca.crt` (to install on the other computers).
+    pub fn export_ca(&self, dir: &std::path::Path) -> Res<PathBuf> {
+        let dest = dir.join("mailbridge-ca.crt");
+        std::fs::copy(self.ca_path(), &dest).map_err(|e| EngineError::Other(e.to_string()))?;
+        Ok(dest)
     }
 
     pub fn install_ca(&self, machine: bool) -> Res<()> {
-        trust::install(&self.ca_path, if machine { trust::Scope::LocalMachine } else { trust::Scope::CurrentUser }).map_err(EngineError::Other)
+        let ca = self.ca();
+        trust::install(&ca.path, &ca.subject, if machine { trust::Scope::LocalMachine } else { trust::Scope::CurrentUser }).map_err(EngineError::Other)
     }
 }

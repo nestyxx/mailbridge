@@ -68,6 +68,18 @@ pub fn explain_error(status: u16, body: &str) -> String {
     }
 }
 
+/// Checks an API key against the account endpoint. Returns the account e-mail on success.
+pub async fn check_api_key(http: &reqwest::Client, api_base: &str, api_key: &str) -> Result<String, String> {
+    let resp = http.get(format!("{api_base}/account")).header("api-key", api_key).header("accept", "application/json").send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(explain_error(status.as_u16(), &text));
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    Ok(v["email"].as_str().unwrap_or("account").to_string())
+}
+
 /// Status of a message from its Brevo events, or `None` when Brevo knows nothing about it yet.
 pub async fn message_status(http: &reqwest::Client, api_base: &str, api_key: &str, message_id: &str) -> Result<Option<String>, String> {
     let resp = http
@@ -126,6 +138,16 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
         assert!(message_status(&reqwest::Client::new(), &server.uri(), "bad", "x").await.unwrap_err().contains("401"));
+    }
+
+    #[tokio::test]
+    async fn api_key_check_returns_the_account_or_the_reason() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/account")).and(header("api-key", "good")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"email": "owner@example.test"}))).mount(&server).await;
+        Mock::given(method("GET")).and(path("/account")).respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"message": "Key not found"}))).mount(&server).await;
+        let c = reqwest::Client::new();
+        assert_eq!(check_api_key(&c, &server.uri(), "good").await.unwrap(), "owner@example.test");
+        assert!(check_api_key(&c, &server.uri(), "bad").await.unwrap_err().contains("401"));
     }
 
     #[test]

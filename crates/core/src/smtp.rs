@@ -5,7 +5,7 @@
 //! protocol dialogue (EHLO, STARTTLS, AUTH, MAIL FROM, SIZE...) but NEVER message content or passwords.
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,16 +44,46 @@ impl Diagnostics for NoDiagnostics {
     fn event(&self, _line: &str) {}
 }
 
+/// Who may connect. Listening on the local network never means listening to the Internet: in `PrivateOnly` mode only
+/// loopback, private (10/8, 172.16/12, 192.168/16), link-local and unique-local peers are served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PeerFilter {
+    #[default]
+    Any,
+    PrivateOnly,
+}
+
+/// True for loopback, private, link-local and unique-local addresses.
+pub fn is_private_peer(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_private_peer(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback() || (first & 0xffc0) == 0xfe80 || (first & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+impl PeerFilter {
+    pub fn allows(self, ip: IpAddr) -> bool {
+        self == PeerFilter::Any || is_private_peer(ip)
+    }
+}
+
 pub struct ServerOptions {
     pub hostname: String,
     pub max_size: usize,
     pub tls: Option<Arc<ServerConfig>>,
     pub idle_timeout: Duration,
+    pub peer_filter: PeerFilter,
 }
 
 impl Default for ServerOptions {
     fn default() -> Self {
-        Self { hostname: "localhost".into(), max_size: 50 * 1024 * 1024, tls: None, idle_timeout: Duration::from_secs(300) }
+        Self { hostname: "localhost".into(), max_size: 50 * 1024 * 1024, tls: None, idle_timeout: Duration::from_secs(300), peer_filter: PeerFilter::Any }
     }
 }
 
@@ -135,6 +165,10 @@ enum Outcome<S> {
 }
 
 async fn connection(tcp: TcpStream, peer: SocketAddr, implicit: bool, ctx: &Ctx) -> io::Result<()> {
+    if !ctx.opts.peer_filter.allows(peer.ip()) {
+        ctx.diag.event(&format!("connection from {} refused: not a local or private network address", peer.ip()));
+        return Ok(());
+    }
     if implicit {
         let Some(cfg) = ctx.opts.tls.clone() else {
             ctx.diag.event("implicit TLS listener but no certificate configured");
@@ -439,5 +473,22 @@ where
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_peers_are_recognised_and_public_ones_are_not() {
+        for ok in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.255", "192.168.1.20", "169.254.3.4", "::1", "fe80::1", "fd12:3456::1", "::ffff:192.168.0.5"] {
+            assert!(is_private_peer(ok.parse().unwrap()), "{ok} should be allowed");
+        }
+        for no in ["8.8.8.8", "172.32.0.1", "172.15.0.1", "193.168.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
+            assert!(!is_private_peer(no.parse().unwrap()), "{no} must be refused");
+        }
+        assert!(PeerFilter::Any.allows("8.8.8.8".parse().unwrap()));
+        assert!(!PeerFilter::PrivateOnly.allows("8.8.8.8".parse().unwrap()));
     }
 }

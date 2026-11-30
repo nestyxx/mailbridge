@@ -39,6 +39,19 @@ impl SmtpOut {
     }
 }
 
+impl SmtpOut {
+    /// Connects, negotiates TLS and authenticates, without sending anything.
+    pub async fn test(&self) -> Result<(), ProviderError> {
+        let transport = self.build()?;
+        match transport.test_connection().await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(ProviderError::Permanent("the server did not answer correctly".into())),
+            Err(e) if e.is_permanent() => Err(ProviderError::Permanent(e.to_string())),
+            Err(e) => Err(ProviderError::Temporary(e.to_string())),
+        }
+    }
+}
+
 /// `<id@host>` token of a reply, if any.
 pub fn extract_message_id(reply: &str) -> Option<String> {
     let start = reply.find('<')?;

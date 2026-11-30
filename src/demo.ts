@@ -17,6 +17,8 @@ const profiles: Profile[] = [
     copy: { account_id: "m1", mailbox: "compta@acme.example.test" },
     enabled: true,
     force_sender: false,
+    bcc: [],
+    daily_limit: null,
   },
   {
     id: "p2",
@@ -28,6 +30,8 @@ const profiles: Profile[] = [
     copy: null,
     enabled: true,
     force_sender: false,
+    bcc: [],
+    daily_limit: null,
   },
 ];
 
@@ -49,7 +53,7 @@ const accounts: AccountView[] = [
   },
 ];
 
-const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90, port_submission: 587, port_smtps: 465, port_smtp: 25, notify_failures: true };
+const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, listen_network: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90, port_submission: 587, port_smtps: 465, port_smtp: 25, notify_failures: true };
 const listeners: ListenerStatus[] = [
   { label: "587 · STARTTLS", address: "127.0.0.1:587", error: null },
   { label: "465 · TLS", address: "127.0.0.1:465", error: null },
@@ -88,6 +92,13 @@ export function demoAppel(commande: string): unknown {
       return diag;
     case "diag_enabled":
       return true;
+    case "network_info":
+      return { hostname: "poste-compta", addresses: ["192.168.1.20"] };
+    case "test_transport":
+      return [
+        { label: "Brevo (SMTP)", ok: true, detail: "connexion et authentification réussies" },
+        { label: "Archivage : compta@acme.example.test", ok: true, detail: "accès aux Éléments envoyés vérifié" },
+      ];
     case "paused":
       return false;
     case "brevo_error":

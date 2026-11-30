@@ -64,12 +64,28 @@ impl Worker {
     async fn transport_job(&self) -> bool {
         let now = (self.clock)();
         let Ok(Some(m)) = self.store.claim_transport(now) else { return false };
+        if let Some((until, why)) = self.limit_wait(&m, now) {
+            let _ = self.store.defer_transport(m.id, until, &why);
+            return true;
+        }
         let outcome = self.deliver(&m).await;
         let _ = match outcome {
             Ok(id) => self.store.transport_succeeded(m.id, id.as_deref(), (self.clock)()),
             Err(e) => self.store.transport_failed(m.id, &e.to_string(), self.retry_at(m.transport_attempts, &e)),
         };
         true
+    }
+
+    /// Per-profile limit over a rolling 24 hours: when reached, the message waits until the oldest counted delivery ages out.
+    fn limit_wait(&self, m: &MessageRecord, now: i64) -> Option<(i64, String)> {
+        let profile = self.store.get_profile(&m.profile_id).ok().flatten()?;
+        let limit = profile.daily_limit.filter(|n| *n > 0)? as usize;
+        let times = self.store.sent_times_since(&profile.id, now - 86_400).ok()?;
+        if times.len() < limit {
+            return None;
+        }
+        let until = times[times.len() - limit] + 86_400;
+        Some((until, format!("Limite atteinte ({limit} messages par 24 h) : reprise automatique")))
     }
 
     async fn deliver(&self, m: &MessageRecord) -> Result<Option<String>, ProviderError> {
@@ -171,6 +187,8 @@ mod tests {
                 sender_email: "s@example.test".into(),
                 sender_name: None,
                 force_sender: false,
+                bcc: vec![],
+                daily_limit: None,
                 copy: copy.then(|| CopyConfig { account_id: "a".into(), mailbox: "box@example.test".into() }),
                 enabled: true,
             })
@@ -217,6 +235,28 @@ mod tests {
         assert_eq!(m.provider_message_id.as_deref(), Some("<prov@x>"));
         assert_eq!(*r.fake.sends.lock().unwrap(), 1);
         assert_eq!(r.fake.archives.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_daily_limit_holds_messages_back_then_releases_them() {
+        let r = rig(false, vec![Ok(None), Ok(None), Ok(None)], vec![]);
+        let mut p = r.worker.store.get_profile("p").unwrap().unwrap();
+        p.daily_limit = Some(2);
+        r.worker.store.upsert_profile(&p).unwrap();
+        let mk = |_t: i64| NewMessage { profile_id: "p".into(), mail_from: "s@example.test".into(), recipients: vec!["r@example.test".into()], subject: "S".into(), header_from: "s@example.test".into(), message_id: "<x@y>".into(), attachments: 0, raw: b"Subject: S\r\n\r\nb".to_vec(), copy_required: false };
+        r.worker.store.insert_message(&mk(0), 1_000).unwrap();
+        r.worker.store.insert_message(&mk(0), 1_000).unwrap();
+        while r.worker.process_once().await {}
+        assert_eq!(*r.fake.sends.lock().unwrap(), 2, "only two messages leave");
+        let third = r.worker.store.list_messages(None, None, 10).unwrap().into_iter().filter(|m| m.transport_status == TransportStatus::Queued).count();
+        assert_eq!(third, 1, "one message is held back");
+        let held = r.worker.store.list_messages(None, None, 10).unwrap().into_iter().find(|m| m.transport_status == TransportStatus::Queued).unwrap();
+        assert_eq!(held.transport_attempts, 0, "holding back is not an attempt");
+        assert!(held.transport_error.unwrap().contains("Limite atteinte"));
+        assert!(held.transport_next_at >= 1_000 + 86_400, "released once the oldest delivery is 24 h old");
+        r.now.store(1_000 + 86_401, Ordering::SeqCst);
+        while r.worker.process_once().await {}
+        assert_eq!(*r.fake.sends.lock().unwrap(), 3, "released after 24 h");
     }
 
     #[tokio::test]

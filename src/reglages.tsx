@@ -3,7 +3,7 @@ import { appeler, dansTauri } from "./api";
 import { Icone } from "./icone";
 import type { EtatMaj } from "./maj";
 import type { PreferenceTheme } from "./theme";
-import type { CaStatus, ImportReport, ListenerStatus, Settings } from "./types";
+import type { CaStatus, ImportReport, ListenerStatus, NetworkInfo, Settings } from "./types";
 import { AvisBox, Champ, Groupe, messageErreur, Titre, usePolling, type Avis } from "./ui";
 
 export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; setTheme: (t: PreferenceTheme) => void; maj: EtatMaj }) {
@@ -15,6 +15,7 @@ export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; set
   const [version, setVersion] = useState("");
   const [ca, rechargerCa] = usePolling(() => appeler<CaStatus>("ca_status"), 15_000);
   const [diagOn, setDiagOn] = useState(false);
+  const [reseau, setReseau] = useState<NetworkInfo | null>(null);
   const [lignes, rechargerLignes] = usePolling(() => appeler<string[]>("diag_lines"), 2_000);
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; set
   useEffect(() => {
     appeler<ListenerStatus[]>("listeners").then(setEcoutes, () => {});
     appeler<boolean>("diag_enabled").then(setDiagOn, () => {});
+    appeler<NetworkInfo>("network_info").then(setReseau, () => {});
     if (dansTauri()) {
       void import("@tauri-apps/plugin-autostart").then((m) => m.isEnabled().then(setAuto, () => {}));
       void import("@tauri-apps/api/app").then((m) => m.getVersion().then(setVersion, () => {}));
@@ -54,6 +56,12 @@ export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; set
       setAvis({ type: "erreur", texte: messageErreur(e) });
     }
   };
+
+  const exporterCa = () =>
+    appeler<string>("export_ca").then(
+      (p) => setAvis({ type: "ok", texte: `Certificat exporté : ${p}. À installer (autorités de certification racines de confiance) sur chaque poste qui doit vérifier le serveur.` }),
+      (e) => setAvis({ type: "erreur", texte: messageErreur(e) }),
+    );
 
   const exporter = () =>
     appeler<string>("export_config").then(
@@ -111,13 +119,39 @@ export function Reglages({ theme, setTheme, maj }: { theme: PreferenceTheme; set
 
         <Groupe titre="Serveur SMTP local" icone="dns">
           <p className="text-xs text-slate">
-            Écoute uniquement sur 127.0.0.1, authentification obligatoire. Les ports usuels sont 587 (STARTTLS) et 465 (TLS direct) ; certains logiciels, comme Sage 50, ne proposent que ceux-là. Vous pouvez choisir d'autres numéros.
+            Écoute sur 127.0.0.1 (ce poste), authentification obligatoire. Les ports usuels sont 587 (STARTTLS) et 465 (TLS direct) ; certains logiciels, comme Sage 50, ne proposent que ceux-là. Vous pouvez choisir d'autres numéros.
           </p>
           <div className="flex flex-col gap-2">
             {ecoute("listen_587", "port_submission", "STARTTLS (soumission)")}
             {ecoute("listen_465", "port_smtps", "TLS direct (SMTPS)")}
             {ecoute("listen_25", "port_smtp", "STARTTLS, pour les logiciels qui ne connaissent que le port 25")}
           </div>
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="checkbox" className="mt-0.5" checked={s.listen_network} onChange={(e) => maj_({ listen_network: e.target.checked })} />
+            <span>
+              Écouter aussi sur le réseau local
+              <span className="block text-xs text-slate">Pour que d'autres postes (logiciel, scanner, serveur) envoient par ce serveur. Seules les adresses privées du réseau local sont acceptées, jamais Internet, et l'authentification reste obligatoire. Windows peut demander d'autoriser MailBridge dans le pare-feu.</span>
+            </span>
+          </label>
+          {s.listen_network && reseau && (
+            <div className="flex flex-col gap-2 rounded-md bg-slate-50 p-3 text-[13px]">
+              <p>
+                Dans les autres postes, saisissez comme serveur SMTP : <b className="font-mono font-medium">{reseau.hostname ?? "—"}</b>
+                {reseau.addresses.length > 0 && (
+                  <>
+                    {" "}
+                    ou <b className="font-mono font-medium">{reseau.addresses.join(", ")}</b>
+                  </>
+                )}
+                .
+              </p>
+              <p className="text-xs text-slate">Le certificat du serveur porte ce nom et cette adresse. Si un poste vérifie le certificat, installez-y l'autorité ci-dessous.</p>
+              <button type="button" className="btn-secondaire btn-petit self-start" onClick={() => void exporterCa()}>
+                <Icone nom="download" className="text-[16px]" />
+                Exporter le certificat du réseau
+              </button>
+            </div>
+          )}
           <ul className="flex flex-col gap-1 text-[13px]">
             {ecoutes.map((e) => (
               <li key={e.label} className="flex items-center gap-2">

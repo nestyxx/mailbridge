@@ -227,6 +227,24 @@ async fn import_config(e: Eng<'_>, path: String) -> R<mailbridge_core::engine::I
     e.import_config(&json).await.map_err(err)
 }
 
+/// "Test the connection" of the profile as typed in the form: authenticates to the transport and checks the archive mailbox.
+#[tauri::command]
+async fn test_transport(e: Eng<'_>, profile: Profile, secrets: ProfileSecrets) -> R<Vec<mailbridge_core::engine::CheckResult>> {
+    Ok(e.test_transport(profile, secrets).await)
+}
+
+#[tauri::command]
+fn network_info(e: Eng) -> mailbridge_core::engine::NetworkInfo {
+    e.network_info()
+}
+
+/// Copies the certificate authority in use to the Downloads folder (to install on the other computers).
+#[tauri::command]
+fn export_ca(app: AppHandle, e: Eng) -> R<String> {
+    let dir = app.path().download_dir().map_err(err)?;
+    e.export_ca(&dir).map(|p| p.display().to_string()).map_err(err)
+}
+
 /// Unix time of the last successful local login of a profile (Sage connecting), if any.
 #[tauri::command]
 fn last_login(e: Eng, id: String) -> Option<i64> {
@@ -256,7 +274,7 @@ fn clear_diag(e: Eng) {
 #[tauri::command]
 fn ca_status(e: Eng) -> CaStatus {
     let (installed_user, installed_machine) = e.ca_installed();
-    CaStatus { path: e.ca_path.display().to_string(), installed_user, installed_machine }
+    CaStatus { path: e.ca_path().display().to_string(), installed_user, installed_machine }
 }
 
 #[tauri::command]
@@ -422,7 +440,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, listeners, list_profiles, save_profile, delete_profile, local_password, regenerate_local_password, test_profile,
             list_accounts, connect_m365, connect_state, add_mailbox, remove_mailbox, probe_mailbox, send_mailbox_test, disconnect_account,
-            list_messages, resend, redo_copy, brevo_status, brevo_error, last_login, save_eml, paused, set_paused, export_config, import_config, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
+            list_messages, resend, redo_copy, brevo_status, brevo_error, last_login, save_eml, paused, set_paused, export_config, import_config, test_transport, network_info, export_ca, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
         ])
         .run(tauri::generate_context!())
         .expect("error while running MailBridge");
