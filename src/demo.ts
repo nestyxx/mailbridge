@@ -86,6 +86,10 @@ export function demoAppel(commande: string): unknown {
       return diag;
     case "diag_enabled":
       return true;
+    case "brevo_error":
+      return null;
+    case "last_login":
+      return Math.floor(Date.now() / 1000) - 540;
     case "local_password":
       return "k7Qm2xWvRt9PcHnB4sYe";
     default:

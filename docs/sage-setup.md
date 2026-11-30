@@ -37,7 +37,12 @@ Start with **587**. If Sage refuses the connection or reports a TLS error:
 3. If the journal shows `MAIL before AUTH`, Sage is not authenticating: check that the *Identifiant* and
    *Mot de passe* fields are filled.
 
-## 4. Test
+## 4. Check the connection
+
+The profile panel shows **"Sage s'est connecté il y a … "** as soon as Sage authenticates with the profile's login. If it says
+"pas encore connecté" after a send attempt, Sage never reached MailBridge (wrong server/port, application not running, firewall).
+
+## 5. Test
 
 Use **Tester** in the profile (sends a test message through the same pipeline), then send a real document from Sage and
 check the **History** tab: *Envoi* is the delivery status, *Copie* the Exchange archiving status.

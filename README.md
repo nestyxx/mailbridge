@@ -21,16 +21,24 @@ It was designed for accounting software such as Sage 50 that can only send e-mai
   shared mailboxes are added by address and verified with a probe.
 * **TLS.** STARTTLS (587) and implicit TLS (465). A name-constrained local CA (valid for `localhost` / `127.0.0.1` only)
   can be installed in the Windows store for software that validates the certificate.
+* **Desktop integration.** Lives in the notification area (closing the window only hides it), optional start with Windows,
+  a desktop notification for each failed delivery or copy, tooltip with the server state and the number of failures.
+* **History.** Filterable, CSV export, per-message actions (resend, redo only the copy, refresh Brevo status, save the `.eml`).
+* **Brevo statuses.** With a Brevo API key, delivered / opened / bounced statuses are refreshed in the background.
+  If Brevo's *Authorised IPs* list is enabled on the account, the IP of the computer must be allowed there (the app says so).
+* **Look and feel.** Same design system as the other Arobase apps: light, dark or automatic theme, collapsible menu.
 * **Diagnostics.** Optional journal of the SMTP dialogue (EHLO, STARTTLS, AUTH, MAIL FROM domain, SIZE), never content.
 * **Privacy.** No telemetry. Secrets live in Windows Credential Manager. No message content or attachment in logs.
   Listens on `127.0.0.1` only. Raw messages are purged after a configurable delay (history keeps metadata).
 
 ## Status
 
-Early development. The core (SMTP server, queue, Brevo/SMTP/Graph providers, OAuth, pipeline) is covered by
-~55 automated tests, including mocked HTTP for Brevo, Graph and the OAuth token endpoint, and a loopback end-to-end
-test. **Not yet validated against real services:** the Microsoft 365 sign-in, the Graph copy into Sent Items
-(see [docs/exchange-copy.md](docs/exchange-copy.md)) and Sage itself. Treat the first releases as a test build.
+Early development, used on a real tenant. The core (SMTP server, queue, Brevo/SMTP/Graph providers, OAuth, pipeline) is
+covered by ~65 automated tests (mocked HTTP for Brevo, Graph and the OAuth token endpoint, loopback end-to-end tests).
+**Validated for real:** Microsoft 365 browser sign-in, sending through Graph from a delegated mailbox, sending through Brevo,
+and the copy into Sent Items, which is indistinguishable from a message sent by Exchange itself
+(see [docs/exchange-copy.md](docs/exchange-copy.md)). **Still to validate:** Sage 50 itself (ports, TLS, certificate) and the
+installer on a clean machine. Treat the first releases as a test build.
 
 ## Documentation
 
@@ -50,6 +58,8 @@ cargo test --workspace         # core tests
 npm run dev                    # run the app (Tauri dev)
 npm run tauri build            # installer (NSIS / MSI)
 ```
+
+Installers are built by GitHub Actions (`Build installer` workflow, by hand or on a `v*` tag).
 
 UI review without the desktop shell: `npm run web`, then open `http://localhost:1431/?demo` (fictional data).
 To run an isolated instance that never touches your real data or Credential Manager entries, set

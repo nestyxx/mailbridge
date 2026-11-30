@@ -1,12 +1,9 @@
-/** App icon (same drawing as branding/icone.svg): a white envelope on a bridge arch, on a rounded teal square. */
+/** App icon (same drawing as branding/icone.svg): a white "@" (Space Grotesk) on a rounded teal square. */
 export function Logo({ taille = 20 }: { taille?: number }) {
   return (
     <svg width={taille} height={taille} viewBox="0 0 1024 1024" role="img" aria-label="MailBridge" className="shrink-0">
       <rect width="1024" height="1024" rx="232" fill="#0b6e8f" />
-      <path d="M170 700 C170 420 854 420 854 700" fill="none" stroke="#c9eef8" strokeWidth="58" strokeLinecap="round" />
-      <rect x="170" y="700" width="684" height="58" rx="29" fill="#c9eef8" />
-      <rect x="352" y="400" width="320" height="220" rx="44" fill="#ffffff" />
-      <path d="M376 440 L512 540 L648 440" fill="none" stroke="#0b6e8f" strokeWidth="34" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M523.7 812Q437 812 368.7 778Q300.3 744 261 678.7Q221.7 613.3 221.7 518.7V505.3Q221.7 410.7 258.3 345.3Q295 280 360.3 246Q425.7 212 510.3 212H523.7Q606.3 212 669 245Q731.7 278 767 340Q802.3 402 802.3 489.3V502Q802.3 592.7 770.7 635.7Q739 678.7 682.3 678.7H667Q641.7 678.7 628.7 666.7Q615.7 654.7 615.7 634V625.3H607.7Q601.7 639.3 589.7 653.7Q577.7 668 556.7 678Q535.7 688 502.3 688Q463.7 688 432 667Q400.3 646 382 609Q363.7 572 363.7 525.3V513.3Q363.7 466 382 429.3Q400.3 392.7 431.7 371.7Q463 350.7 501.7 350.7Q534.3 350.7 555 360Q575.7 369.3 587.7 383Q599.7 396.7 606.3 410H614.3V360H653V628.7Q653 637.3 656.7 640.7Q660.3 644 668.3 644H678.3Q723.7 644 743 610.7Q762.3 577.3 762.3 498V490.7Q762.3 412.7 732.7 358.7Q703 304.7 649.7 276.3Q596.3 248 523.7 248H511.7Q437 248 380.7 277Q324.3 306 293 363.7Q261.7 421.3 261.7 506.7V517.3Q261.7 602.7 295.3 660.3Q329 718 388.7 747Q448.3 776 525 776H653V812ZM509 651.3Q555 651.3 584.7 617.3Q614.3 583.3 614.3 522.7V516Q614.3 455.3 584.7 421.3Q555 387.3 509 387.3Q463 387.3 433.3 422Q403.7 456.7 403.7 515.3V523.3Q403.7 582 433.3 616.7Q463 651.3 509 651.3Z" fill="#ffffff" />
     </svg>
   );
 }

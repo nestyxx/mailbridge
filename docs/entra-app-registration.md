@@ -10,7 +10,8 @@ The registration is yours (one per organisation); no client ID is shipped with t
 
 1. **Identity → Applications → App registrations → New registration.**
    * Name: `MailBridge`.
-   * Supported account types: *Accounts in this organizational directory only* (single tenant) is the safest.
+   * Supported account types: *Accounts in any organizational directory* (multitenant) so that the same registration works for
+     every Microsoft 365 organisation that uses the app. Single tenant also works for a purely internal use.
    * Redirect URI: platform **Mobile and desktop applications** (public client), value `http://localhost`.
      Entra ignores the port for loopback redirects, so the random port MailBridge picks is accepted.
 2. **Authentication → Advanced settings → Allow public client flows: Yes.**
@@ -19,6 +20,14 @@ The registration is yours (one per organisation); no client ID is shipped with t
    If your tenant restricts user consent, an administrator must **Grant admin consent**.
 4. Copy the **Application (client) ID** (and the **Directory (tenant) ID** if you prefer it over `organizations`).
 5. In MailBridge: **Settings → Microsoft 365**, paste them, **Save**, then **Accounts → Se connecter à Microsoft 365**.
+
+## Consent
+
+* **Administrator consent.** Entra refuses user consent for new multitenant apps whose publisher is not *verified*
+  ("Need admin approval"). In your own tenant, click *API permissions → Grant admin consent* once. For another organisation, an
+  administrator opens the consent URL
+  `https://login.microsoftonline.com/<tenant>/adminconsent?client_id=<client id>` and approves.
+* To let end users consent themselves, verify the publisher (Microsoft Partner Network ID) in *Branding & properties*.
 
 ## Delegated and shared mailboxes
 

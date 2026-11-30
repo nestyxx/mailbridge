@@ -26,7 +26,7 @@ pub struct Store {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const MESSAGE_COLUMNS: &str = "id, profile_id, received_at, mail_from, recipients, subject, header_from, message_id, size, attachments, \
      transport_status, transport_attempts, transport_next_at, transport_error, provider_message_id, sent_at, \
@@ -91,6 +91,10 @@ impl Store {
         }
         if version < 2 {
             conn.execute_batch("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
+        }
+        if version < 3 {
+            // `notified`: the user has been told (desktop notification) about this failure.
+            conn.execute_batch("ALTER TABLE messages ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;")?;
         }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -349,7 +353,7 @@ impl Store {
     pub fn resend_transport(&self, id: i64, now: i64, force: bool) -> Result<()> {
         let n = self.conn().execute(
             "UPDATE messages SET transport_status = 'queued', transport_attempts = 0, transport_error = NULL, transport_next_at = ?2,
-                    sent_at = NULL, provider_message_id = NULL
+                    sent_at = NULL, provider_message_id = NULL, provider_status = NULL, notified = 0
              WHERE id = ?1 AND (transport_status = 'failed' OR (?3 AND transport_status = 'sent'))",
             params![id, now, force],
         )?;
@@ -359,11 +363,38 @@ impl Store {
     /// "Redo only the copy": requires a sent message with a configured copy; never touches the transport.
     pub fn redo_copy(&self, id: i64, now: i64) -> Result<()> {
         let n = self.conn().execute(
-            "UPDATE messages SET copy_status = 'pending', copy_attempts = 0, copy_error = NULL, copy_next_at = ?2, copied_at = NULL
+            "UPDATE messages SET copy_status = 'pending', copy_attempts = 0, copy_error = NULL, copy_next_at = ?2, copied_at = NULL, notified = 0
              WHERE id = ?1 AND transport_status = 'sent' AND copy_status IN ('failed', 'done', 'pending')",
             params![id, now],
         )?;
         if n == 0 { Err(StoreError::NotFound) } else { Ok(()) }
+    }
+
+    /// Messages that failed (delivery given up, or copy given up after a successful delivery) and about which the user
+    /// has not been notified yet. They are marked as notified.
+    pub fn take_unnotified_failures(&self) -> Result<Vec<MessageRecord>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let sql = format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE notified = 0 AND (transport_status = 'failed' OR (transport_status = 'sent' AND copy_status = 'failed')) ORDER BY id");
+        let rows = {
+            let mut stmt = tx.prepare(&sql)?;
+            let rows = stmt.query_map([], Self::message_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        for m in &rows {
+            tx.execute("UPDATE messages SET notified = 1 WHERE id = ?1", [m.id])?;
+        }
+        tx.commit()?;
+        Ok(rows)
+    }
+
+    /// Messages delivered since `since` (unix seconds) that carry a provider message id: candidates for status lookups.
+    pub fn list_sent_since(&self, since: i64) -> Result<Vec<MessageRecord>> {
+        let sql = format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE transport_status = 'sent' AND provider_message_id IS NOT NULL AND sent_at >= ?1 ORDER BY id DESC LIMIT 500");
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([since], Self::message_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     pub fn set_provider_status(&self, id: i64, status: &str) -> Result<()> {
@@ -498,6 +529,40 @@ mod tests {
         s.set_setting("k", "v1").unwrap();
         s.set_setting("k", "v2").unwrap();
         assert_eq!(s.get_setting("k").unwrap().as_deref(), Some("v2"));
+    }
+
+    #[test]
+    fn failures_are_notified_once_and_again_after_a_manual_retry() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.insert_message(&new_msg(true), 100).unwrap();
+        assert!(s.take_unnotified_failures().unwrap().is_empty(), "nothing failed yet");
+        s.claim_transport(100).unwrap();
+        s.transport_failed(id, "550 no such user", None).unwrap();
+        assert_eq!(s.take_unnotified_failures().unwrap().len(), 1);
+        assert!(s.take_unnotified_failures().unwrap().is_empty(), "notified only once");
+        s.resend_transport(id, 200, false).unwrap();
+        s.claim_transport(200).unwrap();
+        s.transport_succeeded(id, None, 201).unwrap();
+        s.claim_copy(201).unwrap();
+        s.copy_failed(id, "graph 403", None).unwrap();
+        assert_eq!(s.take_unnotified_failures().unwrap().len(), 1, "a copy failure after a successful delivery is reported too");
+        s.redo_copy(id, 300).unwrap();
+        s.claim_copy(300).unwrap();
+        s.copy_failed(id, "graph 403 again", None).unwrap();
+        assert_eq!(s.take_unnotified_failures().unwrap().len(), 1, "redoing the copy re-arms the notification");
+    }
+
+    #[test]
+    fn sent_since_lists_only_recent_deliveries_with_a_provider_id() {
+        let s = Store::open_in_memory().unwrap();
+        for (t, id) in [(100, Some("<a@x>")), (900, Some("<b@x>")), (950, None)] {
+            let m = s.insert_message(&new_msg(false), t).unwrap();
+            s.claim_transport(t).unwrap();
+            s.transport_succeeded(m, id, t).unwrap();
+        }
+        let recent = s.list_sent_since(500).unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].provider_message_id.as_deref(), Some("<b@x>"));
     }
 
     #[test]

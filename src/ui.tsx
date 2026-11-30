@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { dansTauri } from "./api";
 import { Icone } from "./icone";
 import type { CopyStatus, TransportStatus } from "./types";
 
@@ -128,4 +129,20 @@ export function usePolling<T>(charger: () => Promise<T>, periodeMs: number, deps
 
 export function messageErreur(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : "Erreur inconnue";
+}
+
+/** Opens a link in the system browser (the Tauri opener plugin, restricted by the capabilities file). */
+export function ouvrirLien(url: string): void {
+  if (dansTauri()) void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url));
+  else window.open(url, "_blank", "noopener");
+}
+
+/** "il y a 3 min" style relative time for the last Sage connection. */
+export function ilYA(secs: number | null): string {
+  if (!secs) return "jamais";
+  const d = Math.max(0, Math.floor(Date.now() / 1000) - secs);
+  if (d < 60) return "à l'instant";
+  if (d < 3600) return `il y a ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `il y a ${Math.floor(d / 3600)} h`;
+  return `il y a ${Math.floor(d / 86400)} j`;
 }

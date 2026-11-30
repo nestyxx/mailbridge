@@ -2,11 +2,11 @@
 //!
 //! * Sending: `POST /users/{mailbox}/sendMail` with the raw MIME (base64, `text/plain`). In MIME mode Exchange saves
 //!   the message in Sent Items by itself (the `saveToSentItems` flag only exists for the JSON form).
-//! * Copy ("send through Brevo, archive in Exchange"): the MIME is created directly in the `sentitems` folder (it
-//!   arrives as a draft), then `PidTagMessageFlags` (0x0E07) is set to "read" so it shows as a normal sent message.
-//!   Idempotent: a message already present (same Internet Message-ID) is never duplicated.
-//!   **This flow must be validated against a real tenant** (see docs/exchange-copy.md); the `Archiver` trait lets an
-//!   IMAP APPEND fallback replace it without touching the pipeline.
+//! * Copy ("send through Brevo, archive in Exchange"): a message is created in the `sentitems` folder from JSON, with
+//!   `PidTagMessageFlags` (0x0E07), the original send time and the Internet Message-ID set **at creation** (Exchange
+//!   ignores later changes of the flags, and a message created from MIME is a draft). Validated on a real tenant:
+//!   the copy has the same flags as a real sent message (see docs/exchange-copy.md). Idempotent: a message already
+//!   present (same Internet Message-ID) is never duplicated.
 
 use std::sync::Arc;
 
@@ -204,10 +204,6 @@ pub struct GraphArchiver {
 use crate::time::iso;
 
 #[derive(Deserialize)]
-struct Created {
-    id: String,
-}
-#[derive(Deserialize)]
 struct Listing {
     #[serde(default)]
     value: Vec<Existing>,
@@ -220,6 +216,92 @@ struct Existing {
     is_draft: bool,
 }
 
+/// `PidTagMessageFlags` of a normal sent message as Exchange stores it: `MSGFLAG_READ | MSGFLAG_EVERREAD`.
+/// (Measured on a real sent message: 1025. The "unsent" bit, 0x8, is what makes Outlook show a draft.)
+const FLAGS_SENT: i64 = 0x401;
+/// `MSGFLAG_HASATTACH`, added when the message has attachments (a real sent message with one has 1041).
+const FLAG_HASATTACH: i64 = 0x10;
+
+fn address_list(a: Option<mail_parser::AddressList<'_>>) -> Vec<serde_json::Value> {
+    a.map(|a| {
+        a.mailboxes()
+            .filter_map(|x| {
+                let address = x.address()?;
+                let mut e = serde_json::json!({ "address": address });
+                if let Some(n) = x.name() {
+                    e["name"] = serde_json::Value::String(n.to_string());
+                }
+                Some(serde_json::json!({ "emailAddress": e }))
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Builds the Graph JSON of a message from its raw MIME, ready to be created in the Sent Items folder.
+///
+/// Why JSON and not the raw MIME: a message created from MIME in a folder always arrives as a **draft** (the "unsent"
+/// MAPI flag), and Exchange ignores later changes of `PidTagMessageFlags`. Extended properties are only honoured **at
+/// creation**, which the JSON form allows: flags, original send time and Internet Message-ID are set right there, so
+/// the copy is indistinguishable from a message sent by the mailbox itself.
+pub fn mime_to_graph_message(raw: &[u8], sent_at: i64) -> Result<serde_json::Value, String> {
+    use mail_parser::MessageParser;
+    let msg = MessageParser::default().parse(raw).ok_or("unreadable message")?;
+    let (content_type, content) = match (msg.body_html(0), msg.body_text(0)) {
+        (Some(h), _) => ("html", h.to_string()),
+        (None, Some(t)) => ("text", t.to_string()),
+        (None, None) => ("text", String::new()),
+    };
+    let from = address_list(msg.from());
+    let mut attachments = vec![];
+    {
+        use base64::Engine as _;
+        for part in msg.attachments() {
+            let ctype = part.content_type().map(|c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("octet-stream"))).unwrap_or_else(|| "application/octet-stream".into());
+            let mut att = serde_json::json!({
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "name": part.attachment_name().unwrap_or("attachment"),
+                "contentType": ctype,
+                "contentBytes": base64::engine::general_purpose::STANDARD.encode(part.decoded()),
+            });
+            if let Some(cid) = part.content_id() {
+                att["isInline"] = true.into();
+                att["contentId"] = cid.trim_matches(|c| c == '<' || c == '>').into();
+            }
+            attachments.push(att);
+        }
+    }
+    let flags = FLAGS_SENT | if attachments.is_empty() { 0 } else { FLAG_HASATTACH };
+    let when = iso(sent_at);
+    let message_id = mimeinfo::inspect(raw).message_id;
+    let mut props = vec![
+        serde_json::json!({"id": "Integer 0x0E07", "value": flags.to_string()}),
+        serde_json::json!({"id": "SystemTime 0x0039", "value": when}),
+        serde_json::json!({"id": "SystemTime 0x0E06", "value": when}),
+    ];
+    if !message_id.is_empty() {
+        props.push(serde_json::json!({"id": "String 0x1035", "value": message_id}));
+    }
+    let mut out = serde_json::json!({
+        "subject": msg.subject().unwrap_or(""),
+        "body": {"contentType": content_type, "content": content},
+        "toRecipients": address_list(msg.to()),
+        "ccRecipients": address_list(msg.cc()),
+        "bccRecipients": address_list(msg.bcc()),
+        "replyTo": address_list(msg.reply_to()),
+        "isRead": true,
+        "singleValueExtendedProperties": props,
+    });
+    if let Some(f) = from.first() {
+        out["from"] = f.clone();
+        out["sender"] = f.clone();
+    }
+    if !attachments.is_empty() {
+        out["attachments"] = serde_json::Value::Array(attachments);
+    }
+    Ok(out)
+}
+
 #[async_trait]
 impl Archiver for GraphArchiver {
     async fn archive(&self, req: &ArchiveRequest<'_>) -> Result<(), ProviderError> {
@@ -227,38 +309,23 @@ impl Archiver for GraphArchiver {
         let (base, mb) = (c.base.as_str(), enc(&self.mailbox));
         let message_id = mimeinfo::inspect(req.raw).message_id;
 
-        // 1. Idempotence: is this message already in Sent Items?
-        let mut existing: Option<Existing> = None;
+        // 1. Idempotence: is this message already in Sent Items (same Internet Message-ID)?
         if !message_id.is_empty() {
             let filter = enc(&format!("internetMessageId eq '{}'", message_id.replace('\'', "''")));
-            let (_, body) = c.call(&self.account_id, c.http.get(format!("{base}/users/{mb}/mailFolders/sentitems/messages?$filter={filter}&$select=id,isDraft&$top=1"))).await?;
-            existing = serde_json::from_str::<Listing>(&body).ok().and_then(|l| l.value.into_iter().next());
-            if let Some(e) = &existing {
-                if !e.is_draft {
-                    return Ok(()); // already archived (earlier attempt succeeded but its answer was lost)
-                }
+            let (_, body) = c.call(&self.account_id, c.http.get(format!("{base}/users/{mb}/mailFolders/sentitems/messages?$filter={filter}&$select=id,isDraft&$top=5"))).await?;
+            let found = serde_json::from_str::<Listing>(&body).map(|l| l.value).unwrap_or_default();
+            if found.iter().any(|e| !e.is_draft) {
+                return Ok(()); // already archived (an earlier attempt succeeded but its answer was lost)
+            }
+            // A draft with our Message-ID can only be a copy made by an earlier version that used the MIME import: replace it.
+            for d in found {
+                c.call(&self.account_id, c.http.delete(format!("{base}/users/{mb}/messages/{}", enc(&d.id)))).await?;
             }
         }
 
-        // 2. Create from the raw MIME (arrives as a draft), unless a draft from a previous attempt is there.
-        let id = match existing {
-            Some(e) => e.id,
-            None => {
-                let (_, body) = c.post_mime(&self.account_id, format!("{base}/users/{mb}/mailFolders/sentitems/messages"), req.raw).await?;
-                serde_json::from_str::<Created>(&body).map_err(|e| ProviderError::Permanent(format!("unreadable create answer: {e}")))?.id
-            }
-        };
-
-        // 3. PidTagMessageFlags = MSGFLAG_READ (no UNSENT bit): it becomes a normal sent message, not a draft.
-        let patch = c.http.patch(format!("{base}/users/{mb}/messages/{}", enc(&id)));
-        c.json(&self.account_id, patch, serde_json::json!({"singleValueExtendedProperties": [{"id": "Integer 0x0E07", "value": "1"}]})).await?;
-
-        // 4. Best effort: keep the original send time (PidTagClientSubmitTime, PidTagMessageDeliveryTime).
-        let when = iso(req.sent_at);
-        let patch = c.http.patch(format!("{base}/users/{mb}/messages/{}", enc(&id)));
-        let _ = c
-            .json(&self.account_id, patch, serde_json::json!({"singleValueExtendedProperties": [{"id": "SystemTime 0x0039", "value": when}, {"id": "SystemTime 0x0E06", "value": when}]}))
-            .await;
+        // 2. Create the message with its MAPI properties set at creation.
+        let message = mime_to_graph_message(req.raw, req.sent_at).map_err(ProviderError::Permanent)?;
+        c.json(&self.account_id, c.http.post(format!("{base}/users/{mb}/mailFolders/sentitems/messages")), message).await?;
         Ok(())
     }
 }
@@ -334,20 +401,54 @@ mod tests {
         assert!(matches!(e, ProviderError::Permanent(m) if m.contains("Send As")));
     }
 
+    const MIME_ATTACH: &[u8] = b"From: Billing <billing@example.test>\r\nTo: a@example.test\r\nCc: c@example.test\r\nSubject: Invoice 42\r\nMessage-ID: <inv42@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n--XX\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n--XX\r\nContent-Type: application/pdf; name=\"i.pdf\"\r\nContent-Disposition: attachment; filename=\"i.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8=\r\n--XX--\r\n";
+
+    fn prop(m: &serde_json::Value, id: &str) -> Option<String> {
+        m["singleValueExtendedProperties"].as_array()?.iter().find(|p| p["id"] == id).and_then(|p| p["value"].as_str()).map(String::from)
+    }
+
+    #[test]
+    fn converts_mime_to_a_sent_message_with_attachments() {
+        let m = mime_to_graph_message(MIME_ATTACH, 1_700_000_000).unwrap();
+        assert_eq!(m["subject"], "Invoice 42");
+        assert_eq!(m["from"]["emailAddress"]["address"], "billing@example.test");
+        assert_eq!(m["from"]["emailAddress"]["name"], "Billing");
+        assert_eq!(m["toRecipients"][0]["emailAddress"]["address"], "a@example.test");
+        assert_eq!(m["ccRecipients"][0]["emailAddress"]["address"], "c@example.test");
+        assert_eq!(m["attachments"][0]["name"], "i.pdf");
+        assert_eq!(m["attachments"][0]["contentBytes"], "SGVsbG8=");
+        // 0x401 = read + ever read, plus 0x10 (has attachment) = 1041, the value of a real sent message with an attachment.
+        assert_eq!(prop(&m, "Integer 0x0E07").as_deref(), Some("1041"));
+        assert_eq!(prop(&m, "SystemTime 0x0039").as_deref(), Some("2023-11-14T22:13:20Z"));
+        assert_eq!(prop(&m, "String 0x1035").as_deref(), Some("<inv42@example.test>"));
+    }
+
+    #[test]
+    fn plain_message_gets_the_plain_sent_flags_and_html_wins_over_text() {
+        let m = mime_to_graph_message(RAW, 0).unwrap();
+        assert_eq!(prop(&m, "Integer 0x0E07").as_deref(), Some("1025"), "no attachment: 1025 like a real sent message");
+        assert!(m.get("attachments").is_none());
+        let html = b"From: a@example.test\r\nTo: b@example.test\r\nSubject: S\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\ntext part\r\n--B\r\nContent-Type: text/html\r\n\r\n<p>html part</p>\r\n--B--\r\n";
+        let m = mime_to_graph_message(html, 0).unwrap();
+        assert_eq!(m["body"]["contentType"], "html");
+        assert!(m["body"]["content"].as_str().unwrap().contains("html part"));
+    }
+
     #[tokio::test]
-    async fn archive_creates_the_message_then_clears_the_draft_flag() {
+    async fn archive_creates_a_sent_message_in_one_call_without_any_patch() {
         let server = MockServer::start().await;
         Mock::given(method("GET")).and(path("/users/box@example.test/mailFolders/sentitems/messages")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"value": []}))).expect(1).mount(&server).await;
         Mock::given(method("POST"))
             .and(path("/users/box@example.test/mailFolders/sentitems/messages"))
-            .and(header("content-type", "text/plain"))
-            .and(body_string(b64(RAW)))
+            .and(header("content-type", "application/json"))
+            .and(body_string_contains("\"value\":\"1025\""))
+            .and(body_string_contains("String 0x1035"))
+            .and(body_string_contains("2023-11-14T22:13:20Z"))
             .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"id": "MSG1"})))
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("PATCH")).and(path("/users/box@example.test/messages/MSG1")).and(body_string_contains("Integer 0x0E07")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({}))).expect(1).mount(&server).await;
-        Mock::given(method("PATCH")).and(path("/users/box@example.test/messages/MSG1")).and(body_string_contains("SystemTime 0x0039")).and(body_string_contains("2023-11-14T22:13:20Z")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({}))).expect(1).mount(&server).await;
+        Mock::given(method("PATCH")).respond_with(ResponseTemplate::new(500)).expect(0).mount(&server).await;
         let a = GraphArchiver { client: client(&server), account_id: "a".into(), mailbox: "box@example.test".into() };
         a.archive(&ArchiveRequest { raw: RAW, sent_at: 1_700_000_000 }).await.unwrap();
     }
@@ -362,11 +463,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn archive_completes_a_draft_left_by_a_previous_attempt_without_duplicating() {
+    async fn archive_replaces_a_draft_copy_left_by_an_earlier_version() {
         let server = MockServer::start().await;
         Mock::given(method("GET")).and(path_regex("/messages$")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"value": [{"id": "DRAFT1", "isDraft": true}]}))).mount(&server).await;
-        Mock::given(method("POST")).respond_with(ResponseTemplate::new(500)).expect(0).mount(&server).await;
-        Mock::given(method("PATCH")).and(path("/users/box@example.test/messages/DRAFT1")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({}))).mount(&server).await;
+        Mock::given(method("DELETE")).and(path("/users/box@example.test/messages/DRAFT1")).respond_with(ResponseTemplate::new(204)).expect(1).mount(&server).await;
+        Mock::given(method("POST")).and(path("/users/box@example.test/mailFolders/sentitems/messages")).respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"id": "NEW"}))).expect(1).mount(&server).await;
         let a = GraphArchiver { client: client(&server), account_id: "a".into(), mailbox: "box@example.test".into() };
         a.archive(&ArchiveRequest { raw: RAW, sent_at: 0 }).await.unwrap();
     }

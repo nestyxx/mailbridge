@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
 import type { AccountView, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
-import { AvisBox, BoutonCopier, Champ, Groupe, messageErreur, Titre, usePolling, type Avis } from "./ui";
+import { AvisBox, BoutonCopier, Champ, Groupe, ilYA, messageErreur, Titre, usePolling, type Avis } from "./ui";
 
 const NOUVEAU: Profile = {
   id: "",
@@ -354,6 +354,7 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
   }, [profil.id]);
 
   const ports = ecoutes.filter((e) => e.address).map((e) => e.label.split(" ")[0]);
+  const [derniere] = usePolling(() => appeler<number | null>("last_login", { id: profil.id }), 5_000, [profil.id]);
   const ligne = (label: string, valeur: string) => (
     <div className="flex items-center justify-between gap-2 border-b border-slate-100 py-2 last:border-0">
       <div className="min-w-0">
@@ -368,6 +369,10 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
     <aside className="flex w-full shrink-0 flex-col gap-5 rounded-md bg-slate-50 p-4">
       <Groupe titre="Configurer Sage 50" icone="tune">
         <p className="text-xs text-slate">Préférences → Paramètres d'envoi d'e-mail → « Utiliser une messagerie web ».</p>
+        <p className="flex items-center gap-2 text-[13px]">
+          <span className={`point ${derniere ? "point-ok" : ""}`} />
+          {derniere ? `Sage s'est connecté ${ilYA(derniere)}.` : "Sage ne s'est pas encore connecté avec ce profil."}
+        </p>
         <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
           {ligne("E-mail", profil.sender_email)}
           {ligne("Identifiant", profil.smtp_login)}

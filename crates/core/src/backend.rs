@@ -41,10 +41,15 @@ impl Backend for QueueBackend {
         if !profile.enabled {
             return false;
         }
-        match self.secrets.get(&local_secret_key(&profile.id)) {
+        let ok = match self.secrets.get(&local_secret_key(&profile.id)) {
             Some(expected) => constant_time_eq(&expected, password),
             None => false,
+        };
+        if ok {
+            // Lets the UI show "last connection of Sage": the quickest way to tell whether the client is configured right.
+            let _ = self.store.set_setting(&format!("last_login/{}", profile.id), &(self.clock)().to_string());
         }
+        ok
     }
 
     async fn submit(&self, s: Submission) -> Result<String, String> {
@@ -105,6 +110,11 @@ mod tests {
         assert!(!b.authenticate("contact@example.test", "pw-124").await);
         assert!(!b.authenticate("someone@example.test", "pw-123").await);
         assert!(!backend(false, false).authenticate("contact@example.test", "pw-123").await, "disabled profile");
+        // A successful login is remembered, a failed one is not.
+        assert!(b.store.get_setting("last_login/p1").unwrap().is_some());
+        let b2 = backend(false, true);
+        assert!(!b2.authenticate("contact@example.test", "wrong").await);
+        assert!(b2.store.get_setting("last_login/p1").unwrap().is_none());
     }
 
     #[tokio::test]

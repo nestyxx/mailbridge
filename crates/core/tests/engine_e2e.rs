@@ -161,3 +161,13 @@ async fn graph_profiles_cannot_also_request_a_copy_and_unknown_mailboxes_are_ref
     let e = engine.save_profile(p, ProfileSecrets { smtp_password: Some("p".into()), ..Default::default() }).unwrap_err();
     assert!(e.to_string().contains("unknown Microsoft 365 account"));
 }
+
+#[test]
+fn the_attachment_test_message_is_valid_mime_with_one_attachment() {
+    let p = smtp_profile(25);
+    let m = mailbridge_core::engine::test_message_with_attachment(&p, "to@example.test", 0, 10);
+    let info = mailbridge_core::mimeinfo::inspect(&m.raw);
+    assert_eq!(info.attachments, 1);
+    assert_eq!(m.attachments, 1);
+    assert!(m.raw.len() > 10 * 1024 && info.from == "document@example.test" && info.message_id.ends_with("@mailbridge.local>"));
+}
