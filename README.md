@@ -81,4 +81,4 @@ To run an isolated instance that never touches your real data or Credential Mana
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
