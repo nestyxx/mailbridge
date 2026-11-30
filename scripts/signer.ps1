@@ -8,8 +8,8 @@
 #   <secrets>/azure-signing.env   AZURE_TENANT_ID=..., AZURE_CLIENT_ID=..., AZURE_CLIENT_SECRET=...  (one per line)
 param([string]$Fichier)
 
-$secrets = if ($env:AROBASE_SECRETS_DIR) { $env:AROBASE_SECRETS_DIR } else { Join-Path $PSScriptRoot "..\..\signing-host\_secrets" }
-$client = if ($env:AROBASE_SIGNING_CLIENT_DIR) { $env:AROBASE_SIGNING_CLIENT_DIR } else { Join-Path $PSScriptRoot "..\..\signing-host\_deploy\azure-signing-client" }
+$secrets = if ($env:AROBASE_SECRETS_DIR) { $env:AROBASE_SECRETS_DIR } else { Join-Path $env:USERPROFILE ".arobase-signing\secrets" }
+$client = if ($env:AROBASE_SIGNING_CLIENT_DIR) { $env:AROBASE_SIGNING_CLIENT_DIR } else { Join-Path $env:USERPROFILE ".arobase-signing\client" }
 $azure = Join-Path $secrets "azure-signing.json"
 
 if (-not (Test-Path $azure)) {

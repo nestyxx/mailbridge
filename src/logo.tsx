@@ -1,6 +1,6 @@
 /**
  * Arobase logo (rounded square + white "a"), in the colour of this platform in the Arobase icon palette
- * (signing-host/icones-arobase/palette.json): Corail #E8543F. Same drawing as branding/icone.svg.
+ * (Arobase palette): Corail #E8543F. Same drawing as branding/icone.svg.
  */
 export function Logo({ taille = 20 }: { taille?: number }) {
   return (

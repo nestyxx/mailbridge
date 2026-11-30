@@ -47,7 +47,7 @@ fn main() {
                 "subject": format!("MailBridge test probe JSON flags={flags} attach={attach_kb}KB"),
                 "body": {"contentType": "text", "content": "probe"},
                 "from": {"emailAddress": {"address": mailbox}},
-                "toRecipients": [{"emailAddress": {"address": "probe@example.test"}}],
+                "toRecipients": [{"emailAddress": {"address": std::env::var("MAILBRIDGE_PROBE_TO").expect("set MAILBRIDGE_PROBE_TO to your own test address")}}],
                 "singleValueExtendedProperties": [
                     {"id": "Integer 0x0E07", "value": flags},
                     {"id": "SystemTime 0x0039", "value": "2026-11-30T12:00:00Z"},
