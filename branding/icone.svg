@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>MailBridge</title>
+  <!-- Rounded square, pale teal -->
+  <rect width="1024" height="1024" rx="232" fill="#cfe9f2"/>
+  <!-- Bridge arch -->
+  <path d="M170 700 C170 420 854 420 854 700" fill="none" stroke="#0b6e8f" stroke-width="58" stroke-linecap="round"/>
+  <rect x="170" y="700" width="684" height="58" rx="29" fill="#0b6e8f"/>
+  <!-- Envelope on the bridge -->
+  <rect x="352" y="400" width="320" height="220" rx="44" fill="#ffffff"/>
+  <path d="M376 440 L512 540 L648 440" fill="none" stroke="#ff9f80" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

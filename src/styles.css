@@ -1,0 +1,374 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. The component layer (fields, buttons, segments, chips, cards, nav, title bar) is the same family as
+ * Hune and the other Tauri apps (same names, radii, transitions, fonts). Only the palette differs: the accent is the
+ * Arobase teal (#0b6e8f, light theme / #4db8dd, dark theme) on a neutral blue-grey background, with the Arobase
+ * ink (#16233f) as text colour. The dark theme overrides the tokens through data-theme on <html> (see theme.ts).
+ */
+@theme {
+  --font-sans: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", Georgia, "Times New Roman", serif;
+  --font-mono: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
+  --color-fond: #eef2f5;
+  --color-carte: #ffffff;
+  --color-ligne: #dbe3ea;
+  --color-texte: #16233f;
+  --color-doux: #64708a;
+  --color-accent: #0b6e8f;
+  --color-sur-accent: #ffffff;
+  --color-accent-doux: #def0f6;
+  --color-ok: #14976f;
+  --color-erreur: #e0524f;
+  --color-attention: #e8734a;
+}
+
+:root[data-theme="sombre"] {
+  color-scheme: dark;
+  --color-fond: #0c1118;
+  --color-carte: #131a24;
+  --color-ligne: #243040;
+  --color-texte: #e6eaf2;
+  --color-doux: #9aa3b2;
+  --color-accent: #4db8dd;
+  --color-sur-accent: #06141b;
+  --color-accent-doux: #12303c;
+  --color-ok: #3dd1a1;
+  --color-erreur: #ff7070;
+  --color-attention: #ff9f80;
+}
+:root[data-theme="clair"] {
+  color-scheme: light;
+}
+
+html,
+body,
+#racine {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-fond);
+  color: var(--color-texte);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ligne) transparent;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+
+.font-mono,
+td,
+th {
+  font-variant-numeric: tabular-nums;
+}
+
+.titre-serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  font-optical-sizing: auto;
+  font-variant-numeric: lining-nums;
+}
+
+/* --- Fields and buttons --- */
+.champ {
+  background: var(--color-fond);
+  border: 1px solid var(--color-ligne);
+  border-radius: 10px;
+  padding: 6px 10px;
+  color: var(--color-texte);
+  outline: none;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background 0.15s;
+}
+.champ:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-ligne));
+}
+.champ:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+.champ:disabled {
+  opacity: 0.6;
+}
+
+.bouton {
+  background: var(--color-carte);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-ligne));
+  border-radius: 10px;
+  padding: 5px 12px;
+  font-weight: 500;
+  color: var(--color-accent);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
+}
+.bouton:hover:not(:disabled) {
+  background: var(--color-accent-doux);
+  border-color: var(--color-accent);
+}
+.bouton:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.bouton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bouton-actif,
+.bouton-actif:hover:not(:disabled) {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-sur-accent);
+  font-weight: 600;
+}
+.bouton-actif:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.bouton-danger {
+  color: var(--color-erreur);
+  border-color: color-mix(in srgb, var(--color-erreur) 45%, var(--color-ligne));
+}
+.bouton-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-erreur) 10%, var(--color-carte));
+  border-color: var(--color-erreur);
+}
+
+.segments {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--color-fond);
+}
+.segment {
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  padding: 4px 11px;
+  color: var(--color-doux);
+  transition:
+    background 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
+}
+.segment:hover {
+  color: var(--color-texte);
+}
+.segment[aria-pressed="true"] {
+  background: var(--color-carte);
+  color: var(--color-accent);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(16 24 40 / 0.14);
+}
+
+.puce {
+  border: 1px solid var(--color-ligne);
+  background: var(--color-carte);
+  border-radius: 999px;
+  padding: 3px 12px;
+  color: var(--color-doux);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.puce:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 50%, var(--color-ligne));
+  color: var(--color-texte);
+}
+.puce[aria-pressed="true"] {
+  background: var(--color-accent-doux);
+  border-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.bouton-icone {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 5px;
+  color: var(--color-doux);
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+.bouton-icone:hover {
+  color: var(--color-texte);
+  background: var(--color-fond);
+}
+
+.menu-contextuel {
+  background: var(--color-carte);
+  border: 1px solid var(--color-ligne);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(16 24 40 / 0.18);
+  padding: 4px;
+}
+.menu-contextuel button {
+  width: 100%;
+  border-radius: 8px;
+}
+
+.carte-info {
+  background: var(--color-carte);
+  border: 1px solid var(--color-ligne);
+  border-radius: 16px;
+  transition:
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+.carte-info:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 30%, var(--color-ligne));
+  box-shadow: 0 6px 20px rgb(16 24 40 / 0.07);
+}
+
+/* Status badge (history, accounts). */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--color-fond);
+  color: var(--color-doux);
+}
+.badge-ok {
+  background: color-mix(in srgb, var(--color-ok) 14%, transparent);
+  color: var(--color-ok);
+}
+.badge-erreur {
+  background: color-mix(in srgb, var(--color-erreur) 14%, transparent);
+  color: var(--color-erreur);
+}
+.badge-attente {
+  background: color-mix(in srgb, var(--color-attention) 16%, transparent);
+  color: var(--color-attention);
+}
+
+/* --- Side navigation --- */
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 12px;
+  padding: 9px 12px;
+  color: var(--color-doux);
+  text-align: left;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.nav-item svg {
+  flex-shrink: 0;
+  transition: transform 0.18s;
+}
+.nav-item:hover {
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+  color: var(--color-texte);
+}
+.nav-item:hover svg {
+  transform: scale(1.1);
+}
+.nav-item[aria-current="page"] {
+  background: var(--color-accent-doux);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+/* --- Title bar buttons --- */
+.bouton-fenetre {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--color-doux);
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.bouton-fenetre:hover {
+  background: color-mix(in srgb, var(--color-doux) 16%, transparent);
+  color: var(--color-texte);
+}
+.bouton-fenetre-fermer:hover {
+  background: #e5484d;
+  color: #fff;
+}
+
+@keyframes apparition {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.apparait {
+  animation: apparition 0.28s ease both;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.chargeur {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--color-ligne);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: tourne 0.8s linear infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bouton,
+.puce,
+.bouton-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.bouton-icone {
+  gap: 0;
+}
