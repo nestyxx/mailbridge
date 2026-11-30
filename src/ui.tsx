@@ -45,6 +45,32 @@ export function CopyBadge({ status }: { status: CopyStatus }) {
   return status === "not_required" ? <span className="text-slate">—</span> : <span className={`badge ${s.cls}`}>{s.label}</span>;
 }
 
+/** Delivery status reported by the provider (Brevo events), shown like in the Webgest: coloured dot and plain words. */
+const DISTRIBUTION: Record<string, { label: string; cls: string }> = {
+  accepted: { label: "Accepté", cls: "" },
+  deferred: { label: "Différé", cls: "" },
+  "soft bounce": { label: "Rebond temporaire", cls: "" },
+  delivered: { label: "Distribué", cls: "point-ok" },
+  opened: { label: "Lu", cls: "point-ok" },
+  clicked: { label: "Lu, lien cliqué", cls: "point-ok" },
+  "hard bounce": { label: "Rebond", cls: "point-erreur" },
+  "invalid address": { label: "Adresse invalide", cls: "point-erreur" },
+  blocked: { label: "Bloqué", cls: "point-erreur" },
+  "marked as spam": { label: "Signalé comme spam", cls: "point-erreur" },
+  unsubscribed: { label: "Désinscrit", cls: "" },
+  error: { label: "Erreur", cls: "point-erreur" },
+};
+export function DistributionBadge({ status }: { status: string | null }) {
+  if (!status) return <span className="text-slate">—</span>;
+  const d = DISTRIBUTION[status] ?? { label: status, cls: "" };
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs ${d.cls === "point-erreur" ? "text-red-700" : d.cls === "point-ok" ? "text-mint-700" : "text-slate"}`}>
+      <span className={`point ${d.cls}`} />
+      {d.label}
+    </span>
+  );
+}
+
 /** Sticky page header: title with a short rule in the module colour, actions on the right. */
 export function Titre({ children, module, actions }: { children: ReactNode; module: keyof typeof ACCENTS; actions?: ReactNode }) {
   return (

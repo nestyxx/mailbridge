@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.3] - 2026-11-30
+
+### Added
+- History: "Distribution" column (Brevo events: Distribué, Lu, Lu, lien cliqué, Rebond, ...) with a coloured dot, also in the message detail.
+- Styled tooltips (dark theme included) instead of the native Windows ones.
+- Issue templates, secret scanning and private vulnerability reporting on the repository.
+
+### Changed
+- Opening the Profils page selects the first profile.
+- Brevo statuses keep being refreshed after an open (every 2 minutes, for 3 days), so a later click is recorded.
+- The menu entries no longer show a tooltip when the menu is expanded.
+
 ## [0.3.2] - 2026-11-30
 
 ### Changed

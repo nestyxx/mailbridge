@@ -841,7 +841,8 @@ impl Engine {
 
     /// One pass of the background refresh: messages delivered through Brevo in the last 3 days whose status may still change.
     pub async fn poll_brevo_statuses(&self) {
-        const FINAL: [&str; 8] = ["opened", "clicked", "hard bounce", "invalid address", "blocked", "marked as spam", "unsubscribed", "error"];
+        // "opened" is not final: a click can follow an open, so opened messages keep being refreshed (for 3 days).
+        const FINAL: [&str; 7] = ["clicked", "hard bounce", "invalid address", "blocked", "marked as spam", "unsubscribed", "error"];
         let since = (self.clock)() - 3 * 86_400;
         let Ok(messages) = self.store.list_sent_since(since) else { return };
         let Ok(profiles) = self.store.list_profiles() else { return };

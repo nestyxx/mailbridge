@@ -174,3 +174,8 @@ input[type="checkbox"] { accent-color: var(--color-brand); }
 .point { display: inline-block; height: 0.5rem; width: 0.5rem; flex-shrink: 0; border-radius: 9999px; background: var(--color-slate-200); }
 .point-ok { background: var(--color-mint-700); }
 .point-erreur { background: var(--color-red-600, #E5484D); }
+
+/* Styled tooltips (infobulle.tsx): inverted surface, readable in both themes, same radius as the buttons */
+.infobulle { position: fixed; z-index: 100; width: max-content; max-width: 260px; pointer-events: none; border-radius: 0.375rem; background: var(--color-ink); padding: 0.375rem 0.625rem; font-size: 12px; line-height: 1.35; color: var(--color-white); box-shadow: 0 4px 14px rgb(0 0 0 / 0.22); animation: infobulle-in .12s ease-out; overflow-wrap: anywhere; }
+@keyframes infobulle-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .infobulle { animation: none; } }

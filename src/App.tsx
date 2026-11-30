@@ -4,6 +4,7 @@ import { BarreTitre } from "./barre-titre";
 import { Comptes } from "./comptes";
 import { Historique } from "./historique";
 import { Icone } from "./icone";
+import { Infobulles } from "./infobulle";
 import { Logo } from "./logo";
 import { Profils } from "./profils";
 import { useMiseAJour } from "./maj";
@@ -59,7 +60,7 @@ function Navigation({ section, onChoisir, theme, setTheme }: { section: Section;
       key={id}
       type="button"
       onClick={onClick}
-      title={titre ?? libelle}
+      title={titre ?? (reduit ? libelle : undefined)}
       aria-label={libelle}
       aria-current={actif ? "page" : undefined}
       className={`lien-nav${actif ? " actif" : ""}${reduit ? " reduit" : ""}`}
@@ -116,6 +117,7 @@ export default function App() {
   const maj = useMiseAJour();
   return (
     <div className="flex h-full flex-col bg-white">
+      <Infobulles />
       <BarreTitre />
       <div className="flex min-h-0 flex-1">
         <Navigation section={section} onChoisir={setSection} theme={theme} setTheme={setTheme} />

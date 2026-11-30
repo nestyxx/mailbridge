@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
 import type { MessageRecord, Profile } from "./types";
-import { AvisBox, CopyBadge, formatDate, formatSize, messageErreur, ouvrirLien, Titre, TransportBadge, useEchap, usePolling, type Avis } from "./ui";
+import { AvisBox, CopyBadge, DistributionBadge, formatDate, formatSize, messageErreur, ouvrirLien, Titre, TransportBadge, useEchap, usePolling, type Avis } from "./ui";
 
 type Filtre = "tous" | "envoyes" | "attente" | "echecs" | "archiver";
 
@@ -189,15 +189,16 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
         ) : (
           <table className="w-full table-fixed border-collapse text-left text-[13px]">
             <colgroup>
-              <col className="w-[132px]" />
-              <col className="w-[30%]" />
+              <col className="w-[108px]" />
+              <col className="w-[24%]" />
               <col />
-              <col className="w-[86px]" />
-              <col className="w-[116px]" />
+              <col className="w-[72px]" />
+              <col className="w-[104px]" />
+              <col className="w-[128px]" />
             </colgroup>
             <thead className="text-xs text-slate">
               <tr>
-                {["Date", "Destinataire", "Objet", "Envoi", "Copie"].map((h) => (
+                {["Date", "Destinataire", "Objet", "Envoi", "Copie", "Distribution"].map((h) => (
                   <th key={h} className="border-b border-slate-200 px-2 py-2 font-medium">
                     {h}
                   </th>
@@ -219,6 +220,9 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
                   </td>
                   <td className="px-2 py-2">
                     <CopyBadge status={copieAffichee(m)} />
+                  </td>
+                  <td className="px-2 py-2">
+                    <DistributionBadge status={m.provider_status} />
                   </td>
                 </tr>
               ))}
@@ -271,7 +275,11 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
                   <span className="font-mono text-xs">{formatDate(detail.transport_next_at)}</span>
                 </Ligne>
               )}
-              {detail.provider_status && <Ligne k="Statut Brevo">{detail.provider_status}</Ligne>}
+              {detail.provider_status && (
+                <Ligne k="Distribution">
+                  <DistributionBadge status={detail.provider_status} />
+                </Ligne>
+              )}
               {detail.transport_error && <p className="rounded-md bg-red-50 p-3 text-red-700">{detail.transport_error}</p>}
             </Section>
 

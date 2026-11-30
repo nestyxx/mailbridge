@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
 import type { AccountView, CheckResult, ListenerStatus, Profile, ProfileSecrets, SmtpSecurity, TransportConfig } from "./types";
@@ -76,6 +76,14 @@ export function Profils() {
   const [edition, setEdition] = useState<Profile | null>(null);
 
   const liste = profils ?? [];
+  // On arrival, open the first profile (once: closing or deleting afterwards must not force a selection).
+  const dejaChoisi = useRef(false);
+  useEffect(() => {
+    if (!dejaChoisi.current && profils && profils.length > 0) {
+      dejaChoisi.current = true;
+      setEdition(profils[0]);
+    }
+  }, [profils]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Titre

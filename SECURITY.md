@@ -2,7 +2,9 @@
 
 ## Design
 
-* The SMTP server listens on `127.0.0.1` only. Authentication is mandatory; the login selects the sending profile.
+* The SMTP server listens on `127.0.0.1` by default. An optional setting also listens on the local network: only private
+  addresses (RFC 1918, link-local) are accepted, never Internet addresses, with a separate network CA limited by name
+  constraints to the computer name and private ranges. Authentication is always mandatory; the login selects the sending profile.
   Plain authentication is only offered over TLS or from a loopback peer.
 * Secrets (local SMTP passwords, SMTP keys, API keys, OAuth refresh tokens) are stored in Windows Credential Manager.
   The database only holds references. Secrets are never written to logs, diagnostics or the history.
@@ -14,5 +16,4 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue. Use GitHub's private vulnerability reporting ("Security" tab of the repository) once the
-repository is published, with a description and reproduction steps. Do not include real customer data.
+Please do not open a public issue. Use GitHub's private vulnerability reporting ("Security" tab of the repository) with a description and reproduction steps. Do not include real customer data.

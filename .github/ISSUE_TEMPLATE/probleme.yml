@@ -1,0 +1,38 @@
+name: Signaler un problème
+description: Un e-mail ne part pas, une erreur s'affiche, un logiciel refuse de se connecter
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de ne **jamais** coller de mot de passe, de clé API, de jeton ni de contenu de message. Les adresses et domaines réels peuvent être remplacés par `exemple.fr`.
+  - type: input
+    id: version
+    attributes:
+      label: Version de MailBridge
+      description: Réglages → Mises à jour
+    validations:
+      required: true
+  - type: input
+    id: logiciel
+    attributes:
+      label: Logiciel qui envoie
+      description: Par exemple Sage 50 6.7, un ERP, un scanner
+  - type: dropdown
+    id: moyen
+    attributes:
+      label: Moyen d'envoi du profil
+      options: [Microsoft 365, Brevo, Serveur SMTP]
+  - type: textarea
+    id: probleme
+    attributes:
+      label: Ce qui se passe
+      description: Message d'erreur affiché, port utilisé (587 ou 465), ce que vous attendiez.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Journal de diagnostic (facultatif)
+      description: Réglages → Diagnostic SMTP. Il ne contient jamais le contenu des messages.
+      render: text
