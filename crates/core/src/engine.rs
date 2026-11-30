@@ -290,6 +290,26 @@ fn invalid<T>(m: &str) -> Res<T> {
     Err(EngineError::Invalid(m.into()))
 }
 
+/// A synthetic message for a profile: same shape as what Sage would submit.
+pub fn test_message(p: &Profile, to: &str, now: i64) -> NewMessage {
+    let from = &p.sender_email;
+    let lines = [
+        format!("From: {from}"),
+        format!("To: {to}"),
+        format!("Subject: MailBridge test ({})", p.name),
+        format!("Date: {}", crate::time::iso(now)),
+        format!("Message-ID: <test-{}@mailbridge.local>", random_token(8)),
+        "MIME-Version: 1.0".to_string(),
+        "Content-Type: text/plain; charset=utf-8".to_string(),
+        String::new(),
+        format!("This is a test message sent by MailBridge (profile {}).", p.name),
+        String::new(),
+    ];
+    let raw = lines.join("\r\n");
+    let info = crate::mimeinfo::inspect(raw.as_bytes());
+    NewMessage { profile_id: p.id.clone(), mail_from: from.clone(), recipients: vec![to.into()], subject: info.subject, header_from: info.from, message_id: info.message_id, attachments: 0, raw: raw.into_bytes(), copy_required: p.copy.is_some() }
+}
+
 impl Engine {
     /// Opens the database, issues the certificates, starts the worker and the SMTP listeners.
     pub async fn start(cfg: EngineConfig) -> Res<Arc<Engine>> {
@@ -460,10 +480,14 @@ impl Engine {
                     None => {}
                 }
             }
-            TransportConfig::Graph { account_id, mailbox, .. } => {
+            TransportConfig::Graph { account_id, mailbox, mode } => {
                 let data = self.m365_data(account_id)?;
                 if !data.all_mailboxes().iter().any(|m| m.eq_ignore_ascii_case(mailbox)) {
                     return invalid("this mailbox is not known for the selected account: add it in the Accounts tab first");
+                }
+                // Sending from a delegated mailbox is never "own mailbox": it needs Send As or Send on Behalf.
+                if *mode == GraphSendMode::Own && !data.address.eq_ignore_ascii_case(mailbox) && !data.aliases.iter().any(|a| a.eq_ignore_ascii_case(mailbox)) {
+                    *mode = GraphSendMode::SendAs;
                 }
                 if p.copy.is_some() {
                     return invalid("a Microsoft 365 profile already saves into Sent Items: the extra copy is only for other transports");
@@ -500,19 +524,7 @@ impl Engine {
         if !to.contains('@') {
             return invalid("enter a valid test recipient");
         }
-        let now = (self.clock)();
-        let from = &p.sender_email;
-        let raw = format!(
-            "From: {from}\r\nTo: {to}\r\nSubject: MailBridge test\r\nDate: {}\r\nMessage-ID: <test-{}@mailbridge.local>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThis is a test message sent by MailBridge (profile {}).\r\n",
-            crate::time::iso(now),
-            random_token(8),
-            p.name
-        );
-        let info = crate::mimeinfo::inspect(raw.as_bytes());
-        let id = self.store.insert_message(
-            &NewMessage { profile_id: p.id.clone(), mail_from: from.clone(), recipients: vec![to.into()], subject: info.subject, header_from: info.from, message_id: info.message_id, attachments: 0, raw: raw.into_bytes(), copy_required: p.copy.is_some() },
-            now,
-        )?;
+        let id = self.store.insert_message(&test_message(&p, to, (self.clock)()), (self.clock)())?;
         self.wake.notify_one();
         Ok(id)
     }

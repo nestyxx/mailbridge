@@ -9,7 +9,7 @@ fn cell(s: &str) -> String {
 }
 
 fn when(t: Option<i64>) -> String {
-    t.map(|t| crate::time::iso(t)).unwrap_or_default()
+    t.map(crate::time::iso).unwrap_or_default()
 }
 
 pub fn messages_csv(rows: &[MessageRecord]) -> String {
