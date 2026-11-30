@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { appeler } from "./api";
 import { Icone } from "./icone";
 import type { MessageRecord, Profile } from "./types";
-import { AvisBox, CopyBadge, formatDate, formatSize, messageErreur, Titre, TransportBadge, usePolling, type Avis } from "./ui";
+import { AvisBox, CopyBadge, formatDate, formatSize, messageErreur, ouvrirLien, Titre, TransportBadge, usePolling, type Avis } from "./ui";
 
 type Filtre = "tous" | "envoyes" | "attente" | "echecs" | "archiver";
 
@@ -21,6 +21,7 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
   const [avis, setAvis] = useState<Avis>(null);
 
   const [profils] = usePolling(() => appeler<Profile[]>("list_profiles"), 10_000);
+  const [erreurBrevo] = usePolling(() => appeler<string | null>("brevo_error"), 15_000);
   const [messages, recharger] = usePolling(
     () => appeler<MessageRecord[]>("list_messages", { profileId: profilId || null, text: texte || null, limit: 500 }),
     3_000,
@@ -72,6 +73,21 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
       >
         Historique
       </Titre>
+
+      {erreurBrevo && (
+        <div role="alert" className="mt-3 flex items-start gap-3 rounded-md bg-red-50 p-3 text-sm text-red-700">
+          <Icone nom="warning" className="mt-0.5 text-[18px]" />
+          <span className="flex-1">
+            <b className="font-medium">Statuts Brevo indisponibles.</b> {erreurBrevo}
+          </span>
+          {erreurBrevo.includes("authorised_ips") && (
+            <button type="button" className="btn-secondaire btn-petit shrink-0" onClick={() => ouvrirLien("https://app.brevo.com/security/authorised_ips")}>
+              <Icone nom="open_in_new" className="text-[16px]" />
+              Ouvrir Brevo
+            </button>
+          )}
+        </div>
+      )}
 
       {aucunProfil && (
         <section className="mt-3 flex flex-col gap-3 rounded-md border border-slate-200 p-4">
@@ -132,7 +148,7 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
       )}
 
       <div className="flex min-h-0 flex-1 gap-5 pt-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-x-auto">
           {visibles && visibles.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate">{messages && messages.length > 0 ? "Aucun message ne correspond à ce filtre." : "Aucun message pour l'instant. Configurez Sage sur un profil pour envoyer un premier e-mail."}</p>
           ) : (
@@ -168,9 +184,9 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
         </div>
 
         {detail && (
-          <aside className="flex w-[320px] shrink-0 flex-col gap-3 border-l border-slate-100 pl-5 text-[13px]" aria-label="Détail du message">
+          <aside className="flex w-[300px] shrink-0 flex-col gap-3 border-l border-slate-100 pl-5 text-[13px]" aria-label="Détail du message">
             <h3 className="font-display text-base font-semibold leading-snug text-ink">{detail.subject || "(sans objet)"}</h3>
-            <dl className="grid grid-cols-[96px_1fr] gap-x-2 gap-y-1.5">
+            <dl className="grid grid-cols-[112px_1fr] gap-x-2 gap-y-1.5">
               <dt className="text-slate">Profil</dt>
               <dd>{nomProfil(detail.profile_id)}</dd>
               <dt className="text-slate">De</dt>
@@ -181,6 +197,8 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
               <dd className="font-mono text-xs">{formatDate(detail.received_at)}</dd>
               <dt className="text-slate">Pièces jointes</dt>
               <dd>{detail.attachments}</dd>
+              <dt className="text-slate">Message-ID</dt>
+              <dd className="break-all font-mono text-xs">{detail.message_id || "—"}</dd>
               <dt className="text-slate">Envoi</dt>
               <dd>
                 <TransportBadge status={detail.transport_status} /> <span className="text-slate">{detail.transport_attempts} tentative(s)</span>
@@ -235,6 +253,19 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
               >
                 <Icone nom="restart_alt" className="text-[18px]" />
                 Refaire seulement la copie
+              </button>
+              <button
+                type="button"
+                className="btn-secondaire"
+                onClick={() =>
+                  appeler<string>("save_eml", { id: detail.id }).then(
+                    (p) => setAvis({ type: "ok", texte: `Message enregistré : ${p}` }),
+                    (e) => setAvis({ type: "erreur", texte: messageErreur(e) }),
+                  )
+                }
+              >
+                <Icone nom="download" className="text-[18px]" />
+                Enregistrer le .eml
               </button>
               {profilDuDetail?.transport.kind === "brevo" && profilDuDetail.transport.api_secret_ref && (
                 <button type="button" className="btn-secondaire" onClick={() => void agir("brevo_status", { id: detail.id }, "Statut Brevo actualisé.")}>

@@ -150,6 +150,13 @@ pub struct M365Tokens {
     clock: Clock,
 }
 
+impl M365Tokens {
+    /// For developer tools (examples) that need a token provider without starting the whole engine.
+    pub fn new(store: Arc<Store>, secrets: Arc<dyn SecretStore>) -> Self {
+        Self { http: reqwest::Client::new(), store, secrets, authority: oauth::DEFAULT_AUTHORITY.into(), cache: Mutex::new(HashMap::new()), clock: system_clock() }
+    }
+}
+
 #[async_trait]
 impl TokenProvider for M365Tokens {
     async fn access_token(&self, account_id: &str) -> Result<String, ProviderError> {
@@ -268,6 +275,7 @@ pub struct Engine {
     ports: Ports,
     connects: Mutex<HashMap<String, ConnectState>>,
     authority: String,
+    brevo_error: Mutex<Option<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -310,6 +318,26 @@ pub fn test_message(p: &Profile, to: &str, now: i64) -> NewMessage {
     NewMessage { profile_id: p.id.clone(), mail_from: from.clone(), recipients: vec![to.into()], subject: info.subject, header_from: info.from, message_id: info.message_id, attachments: 0, raw: raw.into_bytes(), copy_required: p.copy.is_some() }
 }
 
+/// Same as [`test_message`] with a binary attachment of `kb` kilobytes (for realistic tests of invoices with a PDF).
+pub fn test_message_with_attachment(p: &Profile, to: &str, now: i64, kb: usize) -> NewMessage {
+    use base64::Engine as _;
+    let mut m = test_message(p, to, now);
+    let boundary = format!("mb-{}", random_token(6));
+    let data = base64::engine::general_purpose::STANDARD.encode(vec![b'x'; kb * 1024]);
+    let wrapped: Vec<&str> = data.as_bytes().chunks(76).map(|c| std::str::from_utf8(c).unwrap_or("")).collect();
+    let (head, _) = String::from_utf8_lossy(&m.raw).split_once("\r\n\r\n").map(|(h, b)| (h.to_string(), b.to_string())).unwrap_or_default();
+    let head: Vec<&str> = head.lines().filter(|l| !l.to_ascii_lowercase().starts_with("content-type:")).collect();
+    let raw = format!(
+        "{}\r\nContent-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nTest message with a {kb} KB attachment.\r\n--{boundary}\r\nContent-Type: application/octet-stream; name=\"facture-test.bin\"\r\nContent-Disposition: attachment; filename=\"facture-test.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--{boundary}--\r\n",
+        head.join("\r\n"),
+        wrapped.join("\r\n")
+    );
+    let info = crate::mimeinfo::inspect(raw.as_bytes());
+    m.attachments = info.attachments;
+    m.raw = raw.into_bytes();
+    m
+}
+
 impl Engine {
     /// Opens the database, issues the certificates, starts the worker and the SMTP listeners.
     pub async fn start(cfg: EngineConfig) -> Res<Arc<Engine>> {
@@ -342,8 +370,18 @@ impl Engine {
             ports: cfg.ports,
             connects: Mutex::new(HashMap::new()),
             authority: cfg.authority,
+            brevo_error: Mutex::new(None),
         });
         engine.restart_listeners().await;
+        // Delivery statuses of Brevo messages are refreshed in the background (Brevo reports events a minute or two late).
+        let bg = engine.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            loop {
+                bg.poll_brevo_statuses().await;
+                tokio::time::sleep(Duration::from_secs(120)).await;
+            }
+        });
         if let Ok(s) = engine.settings() {
             if s.purge_days > 0 {
                 let _ = engine.store.purge_raw((engine.clock)() - i64::from(s.purge_days) * 86_400);
@@ -556,11 +594,78 @@ impl Engine {
         };
         let Some(pid) = m.provider_message_id else { return invalid("this message has no Brevo message id yet") };
         let key = self.secrets.get(r).ok_or_else(|| EngineError::Invalid("the Brevo API key is missing: edit the profile".into()))?;
-        let status = brevo::message_status(&self.http, brevo::API_BASE, &key, &pid).await.map_err(EngineError::Other)?;
-        if let Some(s) = &status {
-            self.store.set_provider_status(id, s)?;
+        match brevo::message_status(&self.http, brevo::API_BASE, &key, &pid).await {
+            Ok(status) => {
+                self.set_brevo_error(None);
+                if let Some(s) = &status {
+                    self.store.set_provider_status(id, s)?;
+                }
+                Ok(status)
+            }
+            Err(e) => {
+                self.set_brevo_error(Some(e.clone()));
+                Err(EngineError::Other(e))
+            }
         }
-        Ok(status)
+    }
+
+    fn set_brevo_error(&self, e: Option<String>) {
+        if let Ok(mut g) = self.brevo_error.lock() {
+            *g = e;
+        }
+    }
+
+    /// Why Brevo statuses cannot be refreshed right now (IP not authorised, bad key...), if that is the case.
+    pub fn brevo_error(&self) -> Option<String> {
+        self.brevo_error.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// One pass of the background refresh: messages delivered through Brevo in the last 3 days whose status may still change.
+    pub async fn poll_brevo_statuses(&self) {
+        const FINAL: [&str; 8] = ["opened", "clicked", "hard bounce", "invalid address", "blocked", "marked as spam", "unsubscribed", "error"];
+        let since = (self.clock)() - 3 * 86_400;
+        let Ok(messages) = self.store.list_sent_since(since) else { return };
+        let Ok(profiles) = self.store.list_profiles() else { return };
+        let mut keys: HashMap<String, Option<String>> = HashMap::new();
+        let mut done = 0;
+        for m in messages {
+            if m.provider_status.as_deref().is_some_and(|s| FINAL.contains(&s)) {
+                continue;
+            }
+            let Some(p) = profiles.iter().find(|p| p.id == m.profile_id) else { continue };
+            let TransportConfig::Brevo { api_secret_ref: Some(r), .. } = &p.transport else { continue };
+            let key = keys.entry(p.id.clone()).or_insert_with(|| self.secrets.get(r)).clone();
+            let (Some(key), Some(pid)) = (key, m.provider_message_id.clone()) else { continue };
+            match brevo::message_status(&self.http, brevo::API_BASE, &key, &pid).await {
+                Ok(status) => {
+                    self.set_brevo_error(None);
+                    if let Some(st) = status {
+                        if m.provider_status.as_deref() != Some(st.as_str()) {
+                            let _ = self.store.set_provider_status(m.id, &st);
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.set_brevo_error(Some(e));
+                    return; // the same error would repeat for every message
+                }
+            }
+            done += 1;
+            if done >= 40 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    /// When Sage (or any client) last authenticated with this profile's local login.
+    pub fn last_login(&self, profile_id: &str) -> Option<i64> {
+        self.store.get_setting(&format!("last_login/{profile_id}")).ok().flatten().and_then(|v| v.parse().ok())
+    }
+
+    /// Failures the user has not been told about yet (for desktop notifications).
+    pub fn take_failures(&self) -> Vec<MessageRecord> {
+        self.store.take_unnotified_failures().unwrap_or_default()
     }
 
     // ---- Microsoft 365 accounts

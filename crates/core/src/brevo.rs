@@ -49,6 +49,25 @@ pub fn label(event: &str) -> &'static str {
     }
 }
 
+/// Actionable text for a failed Brevo API call. The most common cause in practice is Brevo's IP allow-list
+/// ("Authorised IPs"): the key is valid, but requests from an unknown address are refused with a 401.
+pub fn explain_error(status: u16, body: &str) -> String {
+    #[derive(Deserialize, Default)]
+    struct E {
+        message: Option<String>,
+    }
+    let message = serde_json::from_str::<E>(body).unwrap_or_default().message.unwrap_or_default();
+    if message.contains("unrecognised IP address") {
+        let ip = message.split("IP address ").nth(1).and_then(|r| r.split_whitespace().next()).unwrap_or("this computer");
+        return format!("Brevo refuses the API key from {ip}: this address is not authorised. Add it at https://app.brevo.com/security/authorised_ips (or disable IP blocking there).");
+    }
+    match status {
+        401 | 403 => format!("Brevo refused the API key ({status}). Check the key in the profile. {message}").trim().to_string(),
+        429 => "Brevo rate limit reached: statuses will be refreshed later.".into(),
+        _ => format!("Brevo API answered {status}. {message}").trim().to_string(),
+    }
+}
+
 /// Status of a message from its Brevo events, or `None` when Brevo knows nothing about it yet.
 pub async fn message_status(http: &reqwest::Client, api_base: &str, api_key: &str, message_id: &str) -> Result<Option<String>, String> {
     let resp = http
@@ -61,7 +80,8 @@ pub async fn message_status(http: &reqwest::Client, api_base: &str, api_key: &st
         .map_err(|e| e.to_string())?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(format!("Brevo API answered {status}"));
+        let text = resp.text().await.unwrap_or_default();
+        return Err(explain_error(status.as_u16(), &text));
     }
     let body: Events = resp.json().await.map_err(|e| e.to_string())?;
     Ok(body.events.iter().map(|e| e.event.as_str()).max_by_key(|e| rank(e)).map(|e| label(e).to_string()))
@@ -106,5 +126,13 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
         assert!(message_status(&reqwest::Client::new(), &server.uri(), "bad", "x").await.unwrap_err().contains("401"));
+    }
+
+    #[test]
+    fn ip_allow_list_errors_are_explained() {
+        let body = r#"{"code":"unauthorized","message":"We have detected you are using an unrecognised IP address 203.0.113.7. If you performed this action make sure to add the new IP address in this link: https://app.brevo.com/security/authorised_ips"}"#;
+        let m = explain_error(401, body);
+        assert!(m.contains("203.0.113.7") && m.contains("authorised_ips") && m.contains("not authorised"), "{m}");
+        assert!(explain_error(429, "").contains("rate limit"));
     }
 }

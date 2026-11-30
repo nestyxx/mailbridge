@@ -13,6 +13,7 @@ use tauri::{
     AppHandle, Manager, State, WindowEvent,
 };
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 type Eng<'a> = State<'a, Arc<Engine>>;
@@ -166,6 +167,16 @@ async fn brevo_status(e: Eng<'_>, id: i64) -> R<Option<String>> {
     e.refresh_brevo_status(id).await.map_err(err)
 }
 
+/// Saves the raw message exactly as it was received from Sage (and sent) as a .eml file in the Downloads folder.
+#[tauri::command]
+fn save_eml(app: AppHandle, e: Eng, id: i64) -> R<String> {
+    let raw = e.store.raw_message(id).map_err(err)?.ok_or("The content of this message has been purged (see the retention setting).")?;
+    let dir = app.path().download_dir().map_err(err)?;
+    let path = dir.join(format!("mailbridge-message-{id}.eml"));
+    std::fs::write(&path, raw).map_err(err)?;
+    Ok(path.display().to_string())
+}
+
 /// Writes the history as CSV in the Downloads folder and returns the file path.
 #[tauri::command]
 fn export_csv(app: AppHandle, e: Eng, profile_id: Option<String>, text: Option<String>) -> R<String> {
@@ -179,6 +190,18 @@ fn export_csv(app: AppHandle, e: Eng, profile_id: Option<String>, text: Option<S
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Why Brevo delivery statuses cannot be refreshed (IP not authorised, invalid key...), if applicable.
+#[tauri::command]
+fn brevo_error(e: Eng) -> Option<String> {
+    e.brevo_error()
+}
+
+/// Unix time of the last successful local login of a profile (Sage connecting), if any.
+#[tauri::command]
+fn last_login(e: Eng, id: String) -> Option<i64> {
+    e.last_login(&id)
 }
 
 #[tauri::command]
@@ -234,11 +257,38 @@ fn secret_store() -> Arc<dyn mailbridge_core::secrets::SecretStore> {
     Arc::new(mailbridge_core::secrets::MemorySecrets::default())
 }
 
+/// Background watcher: desktop notification for each new failure, and a tray tooltip that says what is going on.
+/// Failures are announced once (the store remembers), again if the user retries and it fails again.
+fn watch_failures(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        let Some(engine) = app.try_state::<Arc<Engine>>() else { continue };
+        let failures = engine.take_failures();
+        if failures.len() == 1 {
+            let m = &failures[0];
+            let why = m.transport_error.clone().or_else(|| m.copy_error.clone()).unwrap_or_default();
+            let what = if m.transport_error.is_some() { "envoi impossible" } else { "copie non archivée" };
+            let to = m.recipients.first().cloned().unwrap_or_default();
+            let _ = app.notification().builder().title(format!("MailBridge : {what}")).body(format!("{} → {to}\n{why}", if m.subject.is_empty() { "(sans objet)" } else { &m.subject })).show();
+        } else if failures.len() > 1 {
+            let _ = app.notification().builder().title("MailBridge : des envois ont échoué").body(format!("{} messages à vérifier dans l'historique.", failures.len())).show();
+        }
+        let bad = engine.store.list_messages(None, None, 200).map(|v| v.iter().filter(|m| m.transport_status == mailbridge_core::model::TransportStatus::Failed || (m.transport_status == mailbridge_core::model::TransportStatus::Sent && m.copy_status == mailbridge_core::model::CopyStatus::Failed)).count()).unwrap_or(0);
+        let up = engine.listeners().iter().any(|l| l.address.is_some());
+        if let Some(tray) = app.tray_by_id("main") {
+            let state = if up { "serveur actif" } else { "serveur arrêté" };
+            let tip = if bad > 0 { format!("MailBridge — {state} — {bad} échec(s) à vérifier") } else { format!("MailBridge — {state}") };
+            let _ = tray.set_tooltip(Some(tip));
+        }
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![ARG_HIDDEN])))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let cfg = EngineConfig::new(data_dir(app), secret_store());
             let engine = tauri::async_runtime::block_on(Engine::start(cfg)).map_err(|e| e.to_string())?;
@@ -247,7 +297,7 @@ pub fn run() {
             let open = MenuItem::with_id(app, "open", "Ouvrir MailBridge", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().cloned().expect("window icon"))
                 .tooltip("MailBridge")
                 .menu(&menu)
@@ -263,6 +313,7 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            watch_failures(app.handle().clone());
             if std::env::args().any(|a| a == ARG_HIDDEN) {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
@@ -280,7 +331,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings, save_settings, listeners, list_profiles, save_profile, delete_profile, local_password, regenerate_local_password, test_profile,
             list_accounts, connect_m365, connect_state, add_mailbox, remove_mailbox, probe_mailbox, send_mailbox_test, disconnect_account,
-            list_messages, resend, redo_copy, brevo_status, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
+            list_messages, resend, redo_copy, brevo_status, brevo_error, last_login, save_eml, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
         ])
         .run(tauri::generate_context!())
         .expect("error while running MailBridge");
