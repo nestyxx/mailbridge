@@ -14,23 +14,52 @@
       {
         "label": "main",
         "title": "MailBridge",
-        "width": 1180,
-        "height": 760,
-        "minWidth": 860,
+        "width": 1000,
+        "height": 680,
+        "minWidth": 820,
         "minHeight": 560,
-        "decorations": false
+        "decorations": false,
+        "center": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "windows": {
-      "nsis": { "installMode": "currentUser", "languages": ["French"], "displayLanguageSelector": false }
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ],
+        "displayLanguageSelector": false
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIzRjFEQjE2NjUyOTUzQ0QKUldUTlV5bGxGdHZ4SXdIWWRKc1hUdUF4ZUo3bUZyYzFvTFVUcXZmNjBmTVFMbmQ4a0pMNDRsZGkK",
+      "endpoints": [
+        "https://voip.arobase.alsace/mailbridge/maj/latest.json",
+        "https://github.com/nestyxx/mailbridge/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

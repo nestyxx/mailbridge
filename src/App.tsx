@@ -6,6 +6,7 @@ import { Historique } from "./historique";
 import { Icone } from "./icone";
 import { Logo } from "./logo";
 import { Profils } from "./profils";
+import { useMiseAJour } from "./maj";
 import { Reglages } from "./reglages";
 import { useTheme, type PreferenceTheme } from "./theme";
 import type { ListenerStatus, MessageRecord } from "./types";
@@ -46,6 +47,7 @@ function Navigation({ section, onChoisir, theme, setTheme }: { section: Section;
   };
   const [messages] = usePolling(() => appeler<MessageRecord[]>("list_messages", { profileId: null, text: null, limit: 200 }), 5_000);
   const [ecoutes] = usePolling(() => appeler<ListenerStatus[]>("listeners"), 10_000);
+  const [enPause] = usePolling(() => appeler<boolean>("paused"), 3_000);
   const problemes = messages?.filter((m) => m.transport_status === "failed" || (m.transport_status === "sent" && m.copy_status === "failed")).length ?? 0;
   const actifs = ecoutes?.filter((e) => e.address) ?? [];
   const enLigne = actifs.length > 0;
@@ -71,7 +73,7 @@ function Navigation({ section, onChoisir, theme, setTheme }: { section: Section;
   const entree = (id: Section, libelle: string, icone: string, pastille?: number) => lien(id, libelle, icone, section === id, () => onChoisir(id), pastille);
 
   return (
-    <aside className={`flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-slate-100 bg-slate-50 px-3 py-4 ${reduit ? "nav-reduit" : "w-56"}`}>
+    <aside className={`flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-slate-100 bg-slate-50 px-3 py-4 ${reduit ? "nav-reduit" : "w-52"}`}>
       <div className={`mb-4 flex h-9 items-center gap-2 ${reduit ? "justify-center" : "px-2"}`}>
         <Logo taille={24} />
         {!reduit && <span className="font-display text-[15px] font-semibold leading-none text-ink">MailBridge</span>}
@@ -94,11 +96,11 @@ function Navigation({ section, onChoisir, theme, setTheme }: { section: Section;
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-50 text-brand">
               <Icone nom="dns" className="text-[16px]" />
             </span>
-            <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-slate-50 ${enLigne ? "bg-mint-700" : "bg-red-600"}`} />
+            <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-slate-50 ${!enLigne ? "bg-red-600" : enPause ? "bg-brand" : "bg-mint-700"}`} />
           </span>
           {!reduit && (
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-ink">{enLigne ? "Serveur actif" : "Serveur arrêté"}</span>
+              <span className="block truncate text-sm font-medium text-ink">{!enLigne ? "Serveur arrêté" : enPause ? "En pause" : "Serveur actif"}</span>
               <span className="block truncate font-mono text-xs text-slate">{enLigne ? `127.0.0.1 · ${actifs.map((a) => a.label.split(" ")[0]).join(" / ")}` : "aucun port à l'écoute"}</span>
             </span>
           )}
@@ -111,17 +113,29 @@ function Navigation({ section, onChoisir, theme, setTheme }: { section: Section;
 export default function App() {
   const [section, setSection] = useState<Section>("historique");
   const [theme, setTheme] = useTheme();
+  const maj = useMiseAJour();
   return (
     <div className="flex h-full flex-col bg-white">
       <BarreTitre />
       <div className="flex min-h-0 flex-1">
         <Navigation section={section} onChoisir={setSection} theme={theme} setTheme={setTheme} />
-        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-6 pb-6 pt-0">
-          <div className="flex w-full max-w-5xl flex-1 flex-col">
+        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-5 pb-5 pt-0">
+          {maj.maj && (
+            <div role="status" className="mt-3 flex items-center gap-3 rounded-md bg-brand-50 p-3 text-sm">
+              <Icone nom="system_update" className="text-[20px] text-brand" />
+              <span className="flex-1">
+                <b className="font-medium">Version {maj.maj.version} disponible.</b> {maj.enCours ? `Installation en cours${maj.pourcent !== null ? ` (${maj.pourcent} %)` : ""}… l'application va se relancer.` : "L'application se mettra à jour et se relancera toute seule."}
+              </span>
+              <button type="button" className="btn-primaire btn-petit shrink-0" disabled={maj.enCours} onClick={() => void maj.installer()}>
+                {maj.enCours ? "Installation…" : "Mettre à jour"}
+              </button>
+            </div>
+          )}
+          <div className="flex w-full flex-1 flex-col">
             {section === "historique" && <Historique allerA={setSection} />}
             {section === "profils" && <Profils />}
             {section === "comptes" && <Comptes allerAuxReglages={() => setSection("reglages")} />}
-            {section === "reglages" && <Reglages theme={theme} setTheme={setTheme} />}
+            {section === "reglages" && <Reglages theme={theme} setTheme={setTheme} maj={maj} />}
           </div>
         </main>
       </div>

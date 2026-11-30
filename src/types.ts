@@ -22,6 +22,7 @@ export interface Profile {
   sender_name: string | null;
   copy: CopyConfig | null;
   enabled: boolean;
+  force_sender: boolean;
 }
 
 export interface ProfileSecrets {
@@ -65,6 +66,16 @@ export interface Settings {
   client_id: string;
   tenant: string;
   purge_days: number;
+  port_submission: number;
+  port_smtps: number;
+  port_smtp: number;
+  notify_failures: boolean;
+}
+
+export interface ImportReport {
+  added: string[];
+  skipped: string[];
+  to_complete: string[];
 }
 
 export interface ListenerStatus {

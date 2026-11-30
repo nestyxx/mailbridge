@@ -13,6 +13,7 @@ const NOUVEAU: Profile = {
   sender_name: null,
   copy: null,
   enabled: true,
+  force_sender: false,
 };
 
 function transportParDefaut(kind: TransportConfig["kind"], comptes: AccountView[]): TransportConfig {
@@ -41,7 +42,7 @@ function Flux({ p }: { p: Profile }) {
     <div className="flux" aria-label="Chemin d'un message">
       <span className="etape" style={{ "--accent": "#64748B" } as CSSProperties}>
         <Icone nom="computer" className="text-[18px]" />
-        Sage <span className="font-mono text-xs text-slate">{p.smtp_login}</span>
+        Logiciel <span className="font-mono text-xs text-slate">{p.smtp_login}</span>
       </span>
       {fleche}
       <span className="etape" style={{ "--accent": "#0B6E8F" } as CSSProperties}>
@@ -86,7 +87,7 @@ export function Profils() {
       >
         Profils d'envoi
       </Titre>
-      <p className="pt-3 text-sm text-slate">Un profil relie un identifiant SMTP local (celui que vous saisissez dans Sage) à un moyen d'envoi : Microsoft 365, Brevo ou un serveur SMTP.</p>
+      <p className="pt-3 text-sm text-slate">Un profil relie un identifiant SMTP local (celui que vous saisissez dans votre logiciel : Sage 50, ERP, scanner…) à un moyen d'envoi : Microsoft 365, Brevo ou un serveur SMTP.</p>
       <div className="flex min-h-0 flex-1 gap-5 pt-4">
         <ul className="flex w-[230px] shrink-0 flex-col gap-1 overflow-y-auto">
           {liste.length === 0 && <li className="text-sm text-slate">Aucun profil.</li>}
@@ -183,7 +184,7 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
             <Champ label="Nom du profil">
               <input className={champ} value={p.name} onChange={(e) => maj({ name: e.target.value })} required />
             </Champ>
-            <Champ label="Identifiant SMTP local" aide="À saisir dans Sage, champ « Identifiant ». Un identifiant = un profil.">
+            <Champ label="Identifiant SMTP local" aide="À saisir dans le logiciel d'envoi (champ identifiant / login SMTP). Un identifiant = un profil.">
               <input className={champ} value={p.smtp_login} onChange={(e) => maj({ smtp_login: e.target.value })} required />
             </Champ>
             <Champ label="Adresse expéditrice" aide="Doit être autorisée chez le fournisseur (expéditeur validé Brevo, boîte Exchange…).">
@@ -311,10 +312,19 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
           </Groupe>
         )}
 
-        <label className="flex items-center gap-2 text-[13px]">
-          <input type="checkbox" checked={p.enabled} onChange={(e) => maj({ enabled: e.target.checked })} />
-          Profil actif
-        </label>
+        <div className="flex flex-col gap-2">
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="checkbox" className="mt-0.5" checked={p.force_sender} onChange={(e) => maj({ force_sender: e.target.checked })} />
+            <span>
+              Forcer l'adresse expéditrice du profil
+              <span className="block text-xs text-slate">Remplace l'en-tête From (et l'expéditeur de l'enveloppe) par l'adresse et le nom ci-dessus, quoi qu'envoie le logiciel. L'adresse d'origine passe en Reply-To. Utile quand le logiciel envoie avec une adresse que le fournisseur refuse.</span>
+            </span>
+          </label>
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={p.enabled} onChange={(e) => maj({ enabled: e.target.checked })} />
+            Profil actif
+          </label>
+        </div>
 
         <div className="flex items-center gap-2">
           <button type="submit" className="btn-primaire" disabled={occupe}>
@@ -367,11 +377,11 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-5 rounded-md bg-slate-50 p-4">
-      <Groupe titre="Configurer Sage 50" icone="tune">
-        <p className="text-xs text-slate">Préférences → Paramètres d'envoi d'e-mail → « Utiliser une messagerie web ».</p>
+      <Groupe titre="Configurer le logiciel d'envoi" icone="tune">
+        <p className="text-xs text-slate">Dans votre logiciel, choisissez l'envoi par serveur SMTP (« messagerie web ») et saisissez ces valeurs. Exemple, Sage 50 : Préférences → Paramètres d'envoi d'e-mail.</p>
         <p className="flex items-center gap-2 text-[13px]">
           <span className={`point ${derniere ? "point-ok" : ""}`} />
-          {derniere ? `Sage s'est connecté ${ilYA(derniere)}.` : "Sage ne s'est pas encore connecté avec ce profil."}
+          {derniere ? `Un logiciel s'est connecté avec ce profil ${ilYA(derniere)}.` : "Aucun logiciel ne s'est encore connecté avec ce profil."}
         </p>
         <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
           {ligne("E-mail", profil.sender_email)}
@@ -388,10 +398,12 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
               {mdp && <BoutonCopier valeur={mdp} />}
             </span>
           </div>
-          {ligne("Serveur sortant", "127.0.0.1")}
-          {ligne("Port", ports.includes("465") && !ports.includes("587") ? "465" : "587")}
+          {ligne("Serveur sortant (SMTP)", "127.0.0.1")}
+          {ecoutes
+            .filter((e) => e.address)
+            .map((e) => ligne(`Port · ${e.label.split("· ")[1] === "TLS" ? "TLS direct" : "STARTTLS"}`, e.label.split(" ")[0]))}
         </div>
-        <p className="text-xs text-slate">Ports à l'écoute : {ports.length ? ports.join(", ") : "aucun"}. Ce mot de passe n'est pas celui de Microsoft 365 : il est généré par MailBridge.</p>
+        <p className="text-xs text-slate">Ports à l'écoute : {ports.length ? ports.join(", ") : "aucun"}. Choisissez le port selon le chiffrement que votre logiciel propose. Ce mot de passe n'est pas celui de Microsoft 365 : il est généré par MailBridge.</p>
         <button
           type="button"
           className="btn-secondaire btn-petit self-start"
@@ -405,7 +417,7 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
       </Groupe>
 
       <Groupe titre="Tester ce profil" icone="science">
-        <p className="text-xs text-slate">Envoie un message de test par le même chemin que Sage (envoi, puis copie Exchange si activée). Le résultat apparaît dans l'historique.</p>
+        <p className="text-xs text-slate">Envoie un message de test par le même chemin que votre logiciel (envoi, puis copie Exchange si activée). Le résultat apparaît dans l'historique.</p>
         <div className="flex gap-2">
           <input className="champ-fin min-w-0 flex-1" type="email" placeholder="adresse de test" value={dest} onChange={(e) => setDest(e.target.value)} />
           <button

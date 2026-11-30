@@ -16,6 +16,7 @@ const profiles: Profile[] = [
     sender_name: "ACME Factures",
     copy: { account_id: "m1", mailbox: "compta@acme.example.test" },
     enabled: true,
+    force_sender: false,
   },
   {
     id: "p2",
@@ -26,6 +27,7 @@ const profiles: Profile[] = [
     sender_name: null,
     copy: null,
     enabled: true,
+    force_sender: false,
   },
 ];
 
@@ -47,7 +49,7 @@ const accounts: AccountView[] = [
   },
 ];
 
-const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90 };
+const settings: Settings = { listen_587: true, listen_465: true, listen_25: false, client_id: "00000000-0000-0000-0000-000000000000", tenant: "organizations", purge_days: 90, port_submission: 587, port_smtps: 465, port_smtp: 25, notify_failures: true };
 const listeners: ListenerStatus[] = [
   { label: "587 · STARTTLS", address: "127.0.0.1:587", error: null },
   { label: "465 · TLS", address: "127.0.0.1:465", error: null },
@@ -86,6 +88,8 @@ export function demoAppel(commande: string): unknown {
       return diag;
     case "diag_enabled":
       return true;
+    case "paused":
+      return false;
     case "brevo_error":
       return null;
     case "last_login":

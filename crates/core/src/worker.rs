@@ -1,6 +1,7 @@
 //! The two-stage send pipeline: stage 1 delivers (transport), stage 2 archives a copy in Exchange Sent Items.
 //! Each stage has its own retries and its own status; stage 2 can never cause stage 1 to run again.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,11 +23,13 @@ pub struct Worker {
     pub providers: Arc<dyn Providers>,
     pub wake: Arc<Notify>,
     pub clock: Clock,
+    /// While true nothing is sent or archived; messages keep being accepted and queued.
+    pub paused: Arc<AtomicBool>,
 }
 
 impl Worker {
     pub fn new(store: Arc<Store>, providers: Arc<dyn Providers>) -> Self {
-        Self { store, providers, wake: Arc::new(Notify::new()), clock: system_clock() }
+        Self { store, providers, wake: Arc::new(Notify::new()), clock: system_clock(), paused: Arc::new(AtomicBool::new(false)) }
     }
 
     /// Runs forever: drains the queue, then sleeps until woken (new message) or for a few seconds (due retries).
@@ -42,6 +45,9 @@ impl Worker {
 
     /// Handles at most one transport job and one copy job. Returns true if something was processed.
     pub async fn process_once(&self) -> bool {
+        if self.paused.load(Ordering::Relaxed) {
+            return false;
+        }
         let a = self.transport_job().await;
         let b = self.copy_job().await;
         a || b
@@ -164,6 +170,7 @@ mod tests {
                 transport: TransportConfig::Smtp { host: "h".into(), port: 587, security: SmtpSecurity::StartTls, username: "u".into(), secret_ref: "r".into() },
                 sender_email: "s@example.test".into(),
                 sender_name: None,
+                force_sender: false,
                 copy: copy.then(|| CopyConfig { account_id: "a".into(), mailbox: "box@example.test".into() }),
                 enabled: true,
             })
@@ -210,6 +217,20 @@ mod tests {
         assert_eq!(m.provider_message_id.as_deref(), Some("<prov@x>"));
         assert_eq!(*r.fake.sends.lock().unwrap(), 1);
         assert_eq!(r.fake.archives.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn pausing_holds_everything_back_and_resuming_sends_exactly_once() {
+        let r = rig(true, vec![Ok(None)], vec![Ok(())]);
+        r.worker.paused.store(true, Ordering::Relaxed);
+        assert!(!r.worker.process_once().await, "nothing is processed while paused");
+        assert_eq!(msg(&r).transport_status, TransportStatus::Queued);
+        assert_eq!(*r.fake.sends.lock().unwrap(), 0);
+        r.worker.paused.store(false, Ordering::Relaxed);
+        while r.worker.process_once().await {}
+        let m = msg(&r);
+        assert_eq!((m.transport_status, m.copy_status), (TransportStatus::Sent, CopyStatus::Done));
+        assert_eq!(*r.fake.sends.lock().unwrap(), 1);
     }
 
     #[tokio::test]

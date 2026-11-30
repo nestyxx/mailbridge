@@ -54,19 +54,25 @@ impl Backend for QueueBackend {
 
     async fn submit(&self, s: Submission) -> Result<String, String> {
         let profile = self.store.profile_by_login(&s.login).map_err(|e| e.to_string())?.ok_or("unknown profile")?;
-        let info = mimeinfo::inspect(&s.data);
+        // "Force sender": the profile's identity replaces whatever the software puts in From (and in the envelope).
+        let (data, mail_from) = if profile.force_sender && profile.sender_email.contains('@') {
+            (mimeinfo::rewrite_from(&s.data, profile.sender_name.as_deref(), &profile.sender_email), profile.sender_email.clone())
+        } else {
+            (s.data, s.mail_from)
+        };
+        let info = mimeinfo::inspect(&data);
         let id = self
             .store
             .insert_message(
                 &NewMessage {
                     profile_id: profile.id.clone(),
-                    mail_from: s.mail_from,
+                    mail_from,
                     recipients: s.recipients,
                     subject: info.subject,
                     header_from: info.from,
                     message_id: info.message_id,
                     attachments: info.attachments,
-                    raw: s.data,
+                    raw: data,
                     copy_required: profile.copy.is_some(),
                 },
                 (self.clock)(),
@@ -94,6 +100,7 @@ mod tests {
                 transport: TransportConfig::Smtp { host: "h".into(), port: 587, security: SmtpSecurity::StartTls, username: "u".into(), secret_ref: "r".into() },
                 sender_email: "s@example.test".into(),
                 sender_name: None,
+                force_sender: false,
                 copy: copy.then(|| CopyConfig { account_id: "a".into(), mailbox: "m@example.test".into() }),
                 enabled,
             })
@@ -130,6 +137,23 @@ mod tests {
         assert_eq!(m.header_from, "billing@example.test");
         assert_eq!(m.copy_status, CopyStatus::Pending);
         assert_eq!(m.transport_status, TransportStatus::Queued);
+    }
+
+    #[tokio::test]
+    async fn force_sender_rewrites_the_from_header_and_the_envelope() {
+        let b = backend(false, true);
+        let mut p = b.store.get_profile("p1").unwrap().unwrap();
+        p.force_sender = true;
+        p.sender_email = "documents@example.test".into();
+        p.sender_name = Some("Billing".into());
+        b.store.upsert_profile(&p).unwrap();
+        let raw = b"From: someone@elsewhere.test\r\nSubject: Invoice\r\n\r\nhello".to_vec();
+        let id = b.submit(Submission { login: "contact@example.test".into(), mail_from: "someone@elsewhere.test".into(), recipients: vec!["c@example.test".into()], data: raw }).await.unwrap();
+        let m = b.store.get_message(id.parse().unwrap()).unwrap().unwrap();
+        assert_eq!(m.mail_from, "documents@example.test");
+        assert_eq!(m.header_from, "documents@example.test");
+        let stored = String::from_utf8(b.store.raw_message(m.id).unwrap().unwrap()).unwrap();
+        assert!(stored.contains("Reply-To: someone@elsewhere.test") && stored.ends_with("\r\n\r\nhello"), "{stored}");
     }
 
     #[test]

@@ -433,6 +433,7 @@ mod tests {
             transport: TransportConfig::Smtp { host: "smtp.example.test".into(), port: 587, security: SmtpSecurity::StartTls, username: "u".into(), secret_ref: "r".into() },
             sender_email: "sender@example.test".into(),
             sender_name: None,
+            force_sender: false,
             copy: None,
             enabled: true,
         }

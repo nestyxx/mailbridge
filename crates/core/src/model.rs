@@ -74,6 +74,10 @@ pub struct Profile {
     pub sender_name: Option<String>,
     pub copy: Option<CopyConfig>,
     pub enabled: bool,
+    /// Rewrite the `From:` header (and the envelope sender) with `sender_email` / `sender_name`, whatever the client sends.
+    /// Useful when the software sends with an address the provider does not accept (unverified Brevo sender...).
+    #[serde(default)]
+    pub force_sender: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

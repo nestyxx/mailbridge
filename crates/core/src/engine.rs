@@ -40,12 +40,48 @@ pub struct Settings {
     pub tenant: String,
     /// Raw MIME is dropped after this many days (history keeps the metadata). 0 = keep forever.
     pub purge_days: u32,
+    /// Port of the STARTTLS listener (587 by default).
+    pub port_submission: u16,
+    /// Port of the implicit-TLS listener (465 by default).
+    pub port_smtps: u16,
+    /// Port of the optional historical listener (25 by default).
+    pub port_smtp: u16,
+    /// Desktop notification when a delivery or a copy fails.
+    pub notify_failures: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { listen_587: true, listen_465: true, listen_25: false, client_id: String::new(), tenant: "organizations".into(), purge_days: 90 }
+        Self {
+            listen_587: true,
+            listen_465: true,
+            listen_25: false,
+            client_id: String::new(),
+            tenant: "organizations".into(),
+            purge_days: 90,
+            port_submission: 587,
+            port_smtps: 465,
+            port_smtp: 25,
+            notify_failures: true,
+        }
     }
+}
+
+/// What `export_config` writes and `import_config` reads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfigExport {
+    pub format: u32,
+    pub exported_at: String,
+    pub settings: Settings,
+    pub profiles: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ImportReport {
+    pub added: Vec<String>,
+    pub skipped: Vec<String>,
+    /// Imported but disabled until their secrets / accounts are entered.
+    pub to_complete: Vec<String>,
 }
 
 /// Port overrides (tests use port 0 for ephemeral ports).
@@ -64,7 +100,8 @@ impl Default for Ports {
 pub struct EngineConfig {
     pub data_dir: PathBuf,
     pub secrets: Arc<dyn SecretStore>,
-    pub ports: Ports,
+    /// Fixed ports (tests use port 0 for ephemeral ports). `None`: the ports come from the settings.
+    pub ports: Option<Ports>,
     /// Overridable for tests.
     pub graph_base: String,
     pub authority: String,
@@ -72,7 +109,7 @@ pub struct EngineConfig {
 
 impl EngineConfig {
     pub fn new(data_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> Self {
-        Self { data_dir, secrets, ports: Ports::default(), graph_base: crate::graph::GRAPH_BASE.into(), authority: oauth::DEFAULT_AUTHORITY.into() }
+        Self { data_dir, secrets, ports: None, graph_base: crate::graph::GRAPH_BASE.into(), authority: oauth::DEFAULT_AUTHORITY.into() }
     }
 }
 
@@ -272,7 +309,8 @@ pub struct Engine {
     smtp: Mutex<Option<ServerHandle>>,
     listeners: Mutex<Vec<ListenerStatus>>,
     tls: Arc<tokio_rustls::rustls::ServerConfig>,
-    ports: Ports,
+    ports: Option<Ports>,
+    paused: Arc<AtomicBool>,
     connects: Mutex<HashMap<String, ConnectState>>,
     authority: String,
     brevo_error: Mutex<Option<String>>,
@@ -349,7 +387,8 @@ impl Engine {
         let tokens = Arc::new(M365Tokens { http: http.clone(), store: store.clone(), secrets: cfg.secrets.clone(), authority: cfg.authority.clone(), cache: Mutex::new(HashMap::new()), clock: clock.clone() });
         let graph = Arc::new(GraphClient { http: http.clone(), base: cfg.graph_base.clone(), tokens: tokens.clone() });
         let providers = Arc::new(RealProviders { store: store.clone(), secrets: cfg.secrets.clone(), graph: graph.clone() });
-        let worker = Arc::new(Worker { store: store.clone(), providers, wake: Arc::new(tokio::sync::Notify::new()), clock: clock.clone() });
+        let paused = Arc::new(AtomicBool::new(store.get_setting("paused")?.as_deref() == Some("1")));
+        let worker = Arc::new(Worker { store: store.clone(), providers, wake: Arc::new(tokio::sync::Notify::new()), clock: clock.clone(), paused: paused.clone() });
         let wake = worker.wake.clone();
         worker.spawn();
 
@@ -368,6 +407,7 @@ impl Engine {
             listeners: Mutex::new(vec![]),
             tls: material.server_config,
             ports: cfg.ports,
+            paused,
             connects: Mutex::new(HashMap::new()),
             authority: cfg.authority,
             brevo_error: Mutex::new(None),
@@ -397,6 +437,16 @@ impl Engine {
     }
 
     pub async fn save_settings(&self, s: Settings) -> Res<Vec<ListenerStatus>> {
+        let enabled: Vec<(bool, u16, &str)> = vec![(s.listen_587, s.port_submission, "STARTTLS"), (s.listen_465, s.port_smtps, "TLS"), (s.listen_25, s.port_smtp, "historique")];
+        for (on, port, name) in &enabled {
+            if *on && *port == 0 {
+                return invalid(&format!("the {name} port must be between 1 and 65535"));
+            }
+        }
+        let used: Vec<u16> = enabled.iter().filter(|(on, _, _)| *on).map(|(_, p, _)| *p).collect();
+        if (1..used.len()).any(|i| used[..i].contains(&used[i])) {
+            return invalid("two listeners cannot use the same port");
+        }
         self.store.set_setting("settings", &serde_json::to_string(&s).map_err(|e| EngineError::Other(e.to_string()))?)?;
         Ok(self.restart_listeners().await)
     }
@@ -413,19 +463,23 @@ impl Engine {
         }
         let s = self.settings().unwrap_or_default();
         let lo = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
+        let (p_sub, p_smtps, p_smtp) = match self.ports {
+            Some(p) => (p.submission, p.smtps, p.smtp),
+            None => (s.port_submission, s.port_smtps, s.port_smtp),
+        };
         let mut specs = vec![];
-        let mut labels = vec![];
+        let mut kinds = vec![];
         if s.listen_587 {
-            specs.push(ListenerSpec { addr: lo(self.ports.submission), implicit_tls: false });
-            labels.push("587 · STARTTLS");
+            specs.push(ListenerSpec { addr: lo(p_sub), implicit_tls: false });
+            kinds.push("STARTTLS");
         }
         if s.listen_465 {
-            specs.push(ListenerSpec { addr: lo(self.ports.smtps), implicit_tls: true });
-            labels.push("465 · TLS");
+            specs.push(ListenerSpec { addr: lo(p_smtps), implicit_tls: true });
+            kinds.push("TLS");
         }
         if s.listen_25 {
-            specs.push(ListenerSpec { addr: lo(self.ports.smtp), implicit_tls: false });
-            labels.push("25 · STARTTLS");
+            specs.push(ListenerSpec { addr: lo(p_smtp), implicit_tls: false });
+            kinds.push("STARTTLS");
         }
         let backend = Arc::new(QueueBackend { store: self.store.clone(), secrets: self.secrets.clone(), wake: self.wake.clone(), clock: self.clock.clone() });
         let opts = ServerOptions { tls: Some(self.tls.clone()), ..Default::default() };
@@ -433,10 +487,10 @@ impl Engine {
         let status: Vec<ListenerStatus> = handle
             .bound
             .iter()
-            .zip(labels)
-            .map(|((_, r), label)| match r {
-                Ok(a) => ListenerStatus { label: label.into(), address: Some(a.to_string()), error: None },
-                Err(e) => ListenerStatus { label: label.into(), address: None, error: Some(e.clone()) },
+            .zip(kinds)
+            .map(|((spec, r), kind)| match r {
+                Ok(a) => ListenerStatus { label: format!("{} · {kind}", a.port()), address: Some(a.to_string()), error: None },
+                Err(e) => ListenerStatus { label: format!("{} · {kind}", spec.addr.port()), address: None, error: Some(e.clone()) },
             })
             .collect();
         if let Ok(mut g) = self.smtp.lock() {
@@ -446,6 +500,81 @@ impl Engine {
             *l = status.clone();
         }
         status
+    }
+
+    // ---- pause
+
+    pub fn paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    /// Pauses or resumes sending. Messages keep being accepted from the software and queued; nothing leaves while paused.
+    pub fn set_paused(&self, on: bool) -> Res<()> {
+        self.store.set_setting("paused", if on { "1" } else { "0" })?;
+        self.paused.store(on, Ordering::Relaxed);
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    // ---- configuration export / import (no secrets)
+
+    /// The profiles and settings as pretty JSON. Secrets (local passwords, SMTP / API keys, tokens) are never included.
+    pub fn export_config(&self) -> Res<String> {
+        let doc = ConfigExport { format: 1, exported_at: crate::time::iso((self.clock)()), settings: self.settings()?, profiles: self.store.list_profiles()? };
+        serde_json::to_string_pretty(&doc).map_err(|e| EngineError::Other(e.to_string()))
+    }
+
+    /// Imports profiles and settings. Existing SMTP logins are skipped. Imported profiles get a new local password and are
+    /// created **disabled** when they need a secret or an account that this installation does not have yet.
+    pub async fn import_config(&self, json: &str) -> Res<ImportReport> {
+        let doc: ConfigExport = serde_json::from_str(json).map_err(|e| EngineError::Invalid(format!("not a MailBridge configuration file: {e}")))?;
+        if doc.format != 1 {
+            return invalid("unsupported configuration file version");
+        }
+        let mut report = ImportReport::default();
+        let existing = self.store.list_profiles()?;
+        for mut p in doc.profiles {
+            if existing.iter().any(|e| e.smtp_login.eq_ignore_ascii_case(&p.smtp_login)) {
+                report.skipped.push(p.name);
+                continue;
+            }
+            p.id = random_token(9);
+            let id = p.id.clone();
+            let mut incomplete;
+            match &mut p.transport {
+                TransportConfig::Smtp { username, secret_ref, .. } => {
+                    *secret_ref = format!("smtp/{id}");
+                    incomplete = !username.is_empty();
+                }
+                TransportConfig::Brevo { smtp_secret_ref, api_secret_ref, .. } => {
+                    *smtp_secret_ref = format!("brevo-smtp/{id}");
+                    *api_secret_ref = None;
+                    incomplete = true;
+                }
+                TransportConfig::Graph { account_id, .. } => {
+                    incomplete = self.store.get_account(account_id)?.is_none();
+                }
+            }
+            if p.copy.as_ref().is_some_and(|c| self.store.get_account(&c.account_id).ok().flatten().is_none()) {
+                incomplete = true;
+            }
+            if incomplete {
+                p.enabled = false;
+                report.to_complete.push(p.name.clone());
+            }
+            self.store.upsert_profile(&p)?;
+            self.secrets.set(&local_secret_key(&id), &generate_password()).map_err(EngineError::Other)?;
+            report.added.push(p.name);
+        }
+        let mut settings = doc.settings;
+        // The Entra client id and tenant are kept when the file has none (a file exported before they were configured).
+        let current = self.settings()?;
+        if settings.client_id.is_empty() {
+            settings.client_id = current.client_id;
+            settings.tenant = current.tenant;
+        }
+        self.save_settings(settings).await?;
+        Ok(report)
     }
 
     // ---- profiles
