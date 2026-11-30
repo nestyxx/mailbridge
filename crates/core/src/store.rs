@@ -26,7 +26,7 @@ pub struct Store {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const MESSAGE_COLUMNS: &str = "id, profile_id, received_at, mail_from, recipients, subject, header_from, message_id, size, attachments, \
      transport_status, transport_attempts, transport_next_at, transport_error, provider_message_id, sent_at, \
@@ -88,6 +88,9 @@ impl Store {
                 CREATE INDEX messages_copy ON messages(copy_status, copy_next_at);
                 CREATE INDEX messages_received ON messages(received_at DESC);",
             )?;
+        }
+        if version < 2 {
+            conn.execute_batch("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
         }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -169,6 +172,17 @@ impl Store {
 
     pub fn delete_account(&self, id: &str) -> Result<()> {
         self.conn().execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn().execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2", params![key, value])?;
         Ok(())
     }
 
@@ -475,6 +489,15 @@ mod tests {
         assert!(s.resend_transport(id, 200, false).is_err(), "a sent message is not re-sent without force");
         s.resend_transport(id, 200, true).unwrap();
         assert_eq!(s.get_message(id).unwrap().unwrap().transport_status, TransportStatus::Queued);
+    }
+
+    #[test]
+    fn settings_roundtrip() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.get_setting("k").unwrap(), None);
+        s.set_setting("k", "v1").unwrap();
+        s.set_setting("k", "v2").unwrap();
+        assert_eq!(s.get_setting("k").unwrap().as_deref(), Some("v2"));
     }
 
     #[test]
