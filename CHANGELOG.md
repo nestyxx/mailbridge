@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.1] - 2026-11-30
+
+### Fixed
+- Sage 50 failed with "Envoi d'e-mail impossible" (`250-AUTH PLAIN LOGIN`, `250-SIZE ...` shown as the error): clients that read one reply per read() got only part of the multi-line EHLO reply. Every reply, multi-line ones included, now leaves in a single write.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

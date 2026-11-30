@@ -217,9 +217,24 @@ async fn read_line<S: AsyncRead + Unpin>(r: &mut BufReader<S>, limit: u64, idle:
 }
 
 async fn say<S: AsyncRead + AsyncWrite + Unpin>(r: &mut BufReader<S>, text: &str) -> io::Result<()> {
+    // One single write per reply (and per multi-line reply, see `say_lines`): simple clients (Sage 50) read one reply
+    // per read() call, so a reply split over several TCP segments / TLS records desynchronises them.
+    let mut buf = Vec::with_capacity(text.len() + 2);
+    buf.extend_from_slice(text.as_bytes());
+    buf.extend_from_slice(b"\r\n");
     let w = r.get_mut();
-    w.write_all(text.as_bytes()).await?;
-    w.write_all(b"\r\n").await?;
+    w.write_all(&buf).await?;
+    w.flush().await
+}
+
+/// Multi-line reply (`250-a`, `250-b`, `250 c`) sent in one write.
+async fn say_lines<S: AsyncRead + AsyncWrite + Unpin>(r: &mut BufReader<S>, code: &str, lines: &[String]) -> io::Result<()> {
+    let mut buf = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        buf.extend_from_slice(format!("{code}{}{l}\r\n", if i + 1 == lines.len() { ' ' } else { '-' }).as_bytes());
+    }
+    let w = r.get_mut();
+    w.write_all(&buf).await?;
     w.flush().await
 }
 
@@ -281,10 +296,7 @@ where
                         lines.push("AUTH PLAIN LOGIN".into());
                     }
                     lines.push("HELP".into());
-                    let last = lines.len() - 1;
-                    for (i, l) in lines.iter().enumerate() {
-                        say(&mut r, &format!("250{}{}", if i == last { ' ' } else { '-' }, l)).await?;
-                    }
+                    say_lines(&mut r, "250", &lines).await?;
                 }
             }
             "STARTTLS" => {
@@ -490,5 +502,42 @@ mod tests {
         }
         assert!(PeerFilter::Any.allows("8.8.8.8".parse().unwrap()));
         assert!(!PeerFilter::PrivateOnly.allows("8.8.8.8".parse().unwrap()));
+    }
+
+    /// Records every write call: what reaches the socket as one write leaves as one TCP segment / TLS record.
+    #[derive(Default)]
+    struct Recorder {
+        writes: Vec<Vec<u8>>,
+    }
+    impl AsyncRead for Recorder {
+        fn poll_read(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, _: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+    impl AsyncWrite for Recorder {
+        fn poll_write(mut self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<io::Result<usize>> {
+            self.writes.push(buf.to_vec());
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Sage 50 reads one reply per read() call: a reply (even a multi-line EHLO) must leave in ONE write, otherwise
+    /// the client takes "250-SIZE ..." for the answer to its next command ("Envoi d'e-mail impossible").
+    #[tokio::test]
+    async fn each_reply_leaves_in_a_single_write() {
+        let mut r = BufReader::new(Recorder::default());
+        let lines: Vec<String> = ["host greets x", "SIZE 100", "8BITMIME", "AUTH PLAIN LOGIN", "HELP"].iter().map(|l| l.to_string()).collect();
+        say_lines(&mut r, "250", &lines).await.unwrap();
+        say(&mut r, "334 VXNlcm5hbWU6").await.unwrap();
+        let writes = &r.get_ref().writes;
+        assert_eq!(writes.len(), 2, "{writes:?}");
+        assert_eq!(writes[0], b"250-host greets x\r\n250-SIZE 100\r\n250-8BITMIME\r\n250-AUTH PLAIN LOGIN\r\n250 HELP\r\n");
+        assert_eq!(writes[1], b"334 VXNlcm5hbWU6\r\n");
     }
 }
