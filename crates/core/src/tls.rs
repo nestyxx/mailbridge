@@ -31,6 +31,8 @@ pub struct TlsMaterial {
     pub ca_pem: String,
     /// Where the CA certificate file lives.
     pub ca_path: std::path::PathBuf,
+    /// DER of the server certificate currently served (for checks and diagnostics).
+    pub leaf_der: Vec<u8>,
 }
 
 fn ca_params() -> Result<CertificateParams, TlsError> {
@@ -74,6 +76,8 @@ pub fn load_or_create(dir: &Path) -> Result<TlsMaterial, TlsError> {
     leaf.subject_alt_names.push(SanType::IpAddress("127.0.0.1".parse().expect("literal ip")));
     leaf.subject_alt_names.push(SanType::IpAddress("::1".parse().expect("literal ip")));
     leaf.distinguished_name.push(DnType::CommonName, "localhost");
+    // Strict validators (OpenSSL strict mode, Python 3.13+) refuse a non-self-signed certificate without it.
+    leaf.use_authority_key_identifier_extension = true;
     leaf.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
     leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     leaf.not_before = rcgen::date_time_ymd(2024, 1, 1);
@@ -81,7 +85,8 @@ pub fn load_or_create(dir: &Path) -> Result<TlsMaterial, TlsError> {
     let leaf_key = KeyPair::generate()?;
     let leaf_cert = leaf.signed_by(&leaf_key, &issuer)?;
 
-    let chain = vec![CertificateDer::from(leaf_cert.der().to_vec())];
+    let leaf_der = leaf_cert.der().to_vec();
+    let chain = vec![CertificateDer::from(leaf_der.clone())];
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
     let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
     let server_config = ServerConfig::builder_with_provider(provider)
@@ -89,7 +94,7 @@ pub fn load_or_create(dir: &Path) -> Result<TlsMaterial, TlsError> {
         .with_no_client_auth()
         .with_single_cert(chain, key)?;
 
-    Ok(TlsMaterial { server_config: Arc::new(server_config), ca_pem, ca_path: ca_cert_path })
+    Ok(TlsMaterial { server_config: Arc::new(server_config), ca_pem, ca_path: ca_cert_path, leaf_der })
 }
 
 #[cfg(test)]
@@ -103,5 +108,18 @@ mod tests {
         let b = load_or_create(dir.path()).unwrap();
         assert_eq!(a.ca_pem, b.ca_pem, "the CA must be stable across runs");
         assert!(a.ca_pem.contains("BEGIN CERTIFICATE"));
+    }
+
+    fn has_oid(der: &[u8], oid: &[u8]) -> bool {
+        der.windows(oid.len()).any(|w| w == oid)
+    }
+
+    #[test]
+    fn the_server_certificate_carries_the_extensions_strict_clients_require() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = load_or_create(dir.path()).unwrap();
+        assert!(has_oid(&m.leaf_der, &[0x55, 0x1d, 0x23]), "Authority Key Identifier (2.5.29.35)");
+        assert!(has_oid(&m.leaf_der, &[0x55, 0x1d, 0x11]), "Subject Alternative Name (2.5.29.17)");
+        assert!(has_oid(&m.leaf_der, &[0x55, 0x1d, 0x25]), "Extended Key Usage (2.5.29.37)");
     }
 }

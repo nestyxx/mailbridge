@@ -383,7 +383,7 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
           <span className={`point ${derniere ? "point-ok" : ""}`} />
           {derniere ? `Un logiciel s'est connecté avec ce profil ${ilYA(derniere)}.` : "Aucun logiciel ne s'est encore connecté avec ce profil."}
         </p>
-        <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-8 xl:grid-cols-2">
           {ligne("E-mail", profil.sender_email)}
           {ligne("Identifiant", profil.smtp_login)}
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 py-2">
