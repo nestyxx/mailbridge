@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "mailbridge"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "mailbridge-core",
@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "mailbridge-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
