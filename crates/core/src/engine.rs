@@ -687,6 +687,28 @@ impl Engine {
         Ok(pw)
     }
 
+    /// Sets the local SMTP password chosen by the user, for software whose configuration is shared between several
+    /// computers (Sage 50): every computer running MailBridge must then use the same login and password.
+    pub fn set_local_password(&self, profile_id: &str, password: &str) -> Res<()> {
+        if self.store.get_profile(profile_id)?.is_none() {
+            return invalid("unknown profile");
+        }
+        let n = password.chars().count();
+        if n < 8 {
+            return invalid("the password must have at least 8 characters");
+        }
+        if n > 128 {
+            return invalid("the password is too long (128 characters at most)");
+        }
+        if password.chars().any(|c| c.is_control()) {
+            return invalid("the password cannot contain control characters");
+        }
+        if password.trim() != password {
+            return invalid("the password cannot start or end with a space");
+        }
+        self.secrets.set(&local_secret_key(profile_id), password).map_err(EngineError::Other)
+    }
+
     /// Creates or updates a profile. An empty `id` creates one (and generates its local SMTP password).
     pub fn save_profile(&self, mut p: Profile, sec: ProfileSecrets) -> Res<Profile> {
         p.name = p.name.trim().to_string();

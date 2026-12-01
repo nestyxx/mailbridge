@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.2] - 2026-12-01
+
+### Added
+- "Choisir le mot de passe": the local SMTP password of a profile can be typed by hand (8 characters minimum), so that several computers sharing the same Sage configuration use the same login and password. Documented in docs/sage-setup.md.
+
 ## [0.4.1] - 2026-11-30
 
 ### Fixed

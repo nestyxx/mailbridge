@@ -88,6 +88,11 @@ fn local_password(e: Eng, id: String) -> Option<String> {
 }
 
 #[tauri::command]
+fn set_local_password(e: Eng, id: String, password: String) -> R<()> {
+    e.set_local_password(&id, &password).map_err(err)
+}
+
+#[tauri::command]
 fn regenerate_local_password(e: Eng, id: String) -> R<String> {
     e.regenerate_local_password(&id).map_err(err)
 }
@@ -491,7 +496,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            get_settings, save_settings, listeners, list_profiles, save_profile, delete_profile, local_password, regenerate_local_password, test_profile,
+            get_settings, save_settings, listeners, list_profiles, save_profile, delete_profile, local_password, set_local_password, regenerate_local_password, test_profile,
             list_accounts, connect_m365, connect_state, add_mailbox, remove_mailbox, probe_mailbox, send_mailbox_test, disconnect_account,
             list_messages, resend, redo_copy, brevo_status, brevo_error, last_login, save_eml, paused, set_paused, export_config, import_config, test_transport, network_info, export_ca, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
         ])

@@ -376,3 +376,36 @@ async fn quota_alerts_fire_once_per_level_and_the_daily_summary_once_a_day() {
     engine.save_settings(s).await.unwrap();
     assert!(engine.summary_due(9, "2026-12-03").is_none(), "disabled");
 }
+
+#[tokio::test]
+async fn a_chosen_local_password_replaces_the_generated_one_and_is_validated() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
+    cfg.ports = Some(Ports { submission: 0, smtps: 0, smtp: 0 });
+    let engine = Engine::start(cfg).await.unwrap();
+    engine.set_paused(true).unwrap();
+    let p = engine.save_profile(smtp_profile(1), ProfileSecrets { smtp_password: Some("x".into()), ..Default::default() }).unwrap();
+    let generated = engine.local_password(&p.id).unwrap();
+
+    // Refused: unknown profile, too short, control characters, leading/trailing space.
+    assert!(engine.set_local_password("nope", "long-enough-pw").is_err());
+    assert!(engine.set_local_password(&p.id, "short").is_err());
+    assert!(engine.set_local_password(&p.id, "bad\npassword!").is_err());
+    assert!(engine.set_local_password(&p.id, " leading-space").is_err());
+    assert_eq!(engine.local_password(&p.id).unwrap(), generated, "refused values change nothing");
+
+    engine.set_local_password(&p.id, "Mot de passe commun 2026").unwrap();
+    assert_eq!(engine.local_password(&p.id).unwrap(), "Mot de passe commun 2026");
+
+    // What Sage does: the chosen password authenticates, the previous one no longer does.
+    let addr = engine.listeners()[0].address.clone().expect("submission listener is up");
+    async fn login(addr: &str, pw: &str) -> bool {
+        let mut c = BufReader::new(TcpStream::connect(addr).await.unwrap());
+        reply(&mut c).await;
+        cmd(&mut c, "EHLO sage").await;
+        let auth = base64::engine::general_purpose::STANDARD.encode(format!("\0contact@example.test\0{pw}"));
+        cmd(&mut c, &format!("AUTH PLAIN {auth}")).await.starts_with("235")
+    }
+    assert!(login(&addr, "Mot de passe commun 2026").await);
+    assert!(!login(&addr, &generated).await);
+}

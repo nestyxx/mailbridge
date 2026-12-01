@@ -53,3 +53,19 @@ check the **History** tab: *Envoi* is the delivery status, *Copie* the Exchange 
   login, and switch Sage's account settings accordingly.
 * The app must be running (it lives in the notification area, and can start with Windows).
 * Nothing outside `127.0.0.1` can connect to the local server.
+
+## Several computers sharing the same Sage configuration
+
+When the e-mail settings of Sage are stored in the shared company data (the same login and password for every user),
+each computer runs **its own** MailBridge, and each one generates its own local password. They must all be the same:
+
+1. On the first computer, create the profile, then **Choisir le mot de passe** and type a password of your own
+   (8 characters minimum, not a Microsoft 365 or Brevo password).
+2. On each other computer, create a profile with **the same SMTP login** (use *Réglages → Exporter la configuration*
+   then *Importer…* to copy the profiles, the keys and tokens are not exported and must be entered again), then
+   **Choisir le mot de passe** with the same value.
+3. In Sage, enter that login and password once: it works from every computer.
+
+The sender address, the sending method and the Exchange copy can differ from one computer to another; only the login
+and the local password have to match what Sage sends.
+

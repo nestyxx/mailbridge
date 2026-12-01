@@ -479,6 +479,8 @@ function Editeur({ depart, comptes, ecoutes, apres, fermer }: { depart: Profile;
 function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatus[] }) {
   const [mdp, setMdp] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
+  const [saisie, setSaisie] = useState<string | null>(null);
+  const [avisMdp, setAvisMdp] = useState<Avis>(null);
   const [dest, setDest] = useState(() => {
     try {
       return localStorage.getItem("mailbridge.adresse-test") ?? "";
@@ -544,16 +546,59 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
             .map((e) => <Fragment key={e.label}>{ligne(`Port · ${e.label.split("· ")[1] === "TLS" ? "TLS direct" : "STARTTLS"}`, e.label.split(" ")[0])}</Fragment>)}
         </div>
         <p className="text-xs text-slate">Ports à l'écoute : {ports.length ? ports.join(", ") : "aucun"}. Choisissez le port selon le chiffrement que votre logiciel propose. Ce mot de passe n'est pas celui de Microsoft 365 : il est généré par MailBridge.</p>
-        <button
-          type="button"
-          className="btn-secondaire btn-petit self-start"
-          onClick={() => {
-            if (window.confirm("Générer un nouveau mot de passe local ? Il faudra le ressaisir dans Sage.")) void appeler<string>("regenerate_local_password", { id: profil.id }).then(setMdp, (e) => setAvis({ type: "erreur", texte: messageErreur(e) }));
-          }}
-        >
-          <Icone nom="autorenew" className="text-[16px]" />
-          Régénérer le mot de passe
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondaire btn-petit" onClick={() => setSaisie(saisie === null ? "" : null)} aria-expanded={saisie !== null}>
+            <Icone nom="edit" className="text-[16px]" />
+            Choisir le mot de passe
+          </button>
+          <button
+            type="button"
+            className="btn-secondaire btn-petit"
+            onClick={() => {
+              if (window.confirm("Générer un nouveau mot de passe local ? Il faudra le ressaisir dans Sage.")) void appeler<string>("regenerate_local_password", { id: profil.id }).then(
+                (nouveau) => {
+                  setMdp(nouveau);
+                  setAvisMdp({ type: "ok", texte: "Nouveau mot de passe généré : à ressaisir dans Sage." });
+                },
+                (e) => setAvisMdp({ type: "erreur", texte: messageErreur(e) }),
+              );
+            }}
+          >
+            <Icone nom="autorenew" className="text-[16px]" />
+            Régénérer le mot de passe
+          </button>
+        </div>
+        <AvisBox avis={avisMdp} />
+        {saisie !== null && (
+          <form
+            className="flex flex-col gap-2 rounded-md border border-slate-200 p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void appeler("set_local_password", { id: profil.id, password: saisie }).then(
+                () => {
+                  setMdp(saisie);
+                  setVisible(true);
+                  setSaisie(null);
+                  setAvisMdp({ type: "ok", texte: "Mot de passe enregistré. Saisissez-le à l'identique dans Sage, et dans MailBridge sur chacun des autres postes." });
+                },
+                (err) => setAvisMdp({ type: "erreur", texte: messageErreur(err) }),
+              );
+            }}
+          >
+            <p className="text-xs text-slate">
+              Utile quand la configuration de Sage est partagée entre plusieurs postes : chaque poste fait tourner son propre MailBridge, il faut donc y saisir <b className="font-medium">le même identifiant et le même mot de passe</b> partout. 8 caractères au minimum ; ce n'est pas un mot de passe Microsoft 365 ni Brevo.
+            </p>
+            <div className="flex gap-2">
+              <input className="champ-fin min-w-0 flex-1 font-mono" value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder="Mot de passe commun à tous les postes" autoComplete="off" spellCheck={false} autoFocus />
+              <button type="submit" className="btn-primaire btn-petit" disabled={saisie.length < 8}>
+                Enregistrer
+              </button>
+              <button type="button" className="btn-secondaire btn-petit" onClick={() => setSaisie(null)}>
+                Annuler
+              </button>
+            </div>
+          </form>
+        )}
       </Groupe>
 
       <Groupe titre="Tester ce profil" icone="science">
