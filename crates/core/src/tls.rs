@@ -1,15 +1,15 @@
-//! Local certificate authority and server certificate for the SMTP listeners.
+//! Autorité de certification locale et certificat serveur des écouteurs SMTP.
 //!
-//! The software that sends through MailBridge may require STARTTLS/TLS and validate the certificate. The app therefore
-//! generates its own CA, restricted by **name constraints** so that even if its key leaked it could not sign for other
-//! sites:
+//! Le logiciel qui envoie par MailBridge peut exiger STARTTLS/TLS et vérifier le certificat. L'application génère donc sa propre
+//! autorité, restreinte par des **contraintes de nom** pour que, même si sa clé fuitait, elle ne puisse signer pour aucun autre
+//! site :
 //!
-//! * the *local* CA (default) only allows `localhost`, `127.0.0.1` and `::1`;
-//! * the *network* CA (used when the server also listens on the local network) additionally allows this computer's name
-//!   and the private address ranges (10/8, 172.16/12, 192.168/16): never a public address.
+//! * l'autorité *locale* (par défaut) n'autorise que `localhost`, `127.0.0.1` et `::1` ;
+//! * l'autorité *réseau* (utilisée quand le serveur écoute aussi sur le réseau local) autorise en plus le nom de cet ordinateur
+//!   et les plages d'adresses privées (10/8, 172.16/12, 192.168/16) : jamais une adresse publique.
 //!
-//! The user installs the CA in the Windows certificate store (or on the other computers for the network CA); the CA
-//! private key stays in the app data folder.
+//! L'utilisateur installe l'autorité dans le magasin de certificats de Windows (ou sur les autres ordinateurs pour l'autorité réseau) ; la
+//! clé privée de l'autorité reste dans le dossier de données de l'application.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
@@ -24,11 +24,11 @@ use tokio_rustls::rustls::ServerConfig;
 
 #[derive(Debug, thiserror::Error)]
 pub enum TlsError {
-    #[error("certificate generation: {0}")]
+    #[error("génération du certificat : {0}")]
     Rcgen(#[from] rcgen::Error),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
-    #[error("tls config: {0}")]
+    #[error("configuration TLS : {0}")]
     Rustls(#[from] tokio_rustls::rustls::Error),
 }
 
@@ -37,20 +37,20 @@ pub const NETWORK_CA_SUBJECT: &str = "MailBridge network CA";
 
 pub struct TlsMaterial {
     pub server_config: Arc<ServerConfig>,
-    /// PEM of the CA certificate (what the user installs in the Windows store).
+    /// PEM du certificat de l'autorité (ce que l'utilisateur installe dans le magasin Windows).
     pub ca_pem: String,
-    /// Where the CA certificate file lives.
+    /// Où se trouve le fichier du certificat de l'autorité.
     pub ca_path: std::path::PathBuf,
-    /// Common name of the CA (to find it in the Windows store).
+    /// Nom courant de l'autorité (pour la retrouver dans le magasin Windows).
     pub ca_subject: String,
-    /// DER of the server certificate currently served (for checks and diagnostics).
+    /// DER du certificat serveur actuellement présenté (pour les vérifications et les diagnostics).
     pub leaf_der: Vec<u8>,
 }
 
-/// This computer's name and its main private IPv4 address (the one used to reach the local network), if any.
+/// Le nom de cet ordinateur et sa principale adresse IPv4 privée (celle qui sert à joindre le réseau local), s'il y en a une.
 pub fn lan_identity() -> (Option<String>, Vec<IpAddr>) {
     let name = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty() && n.is_ascii());
-    // Connecting a UDP socket sends nothing: it only asks the OS which local address would be used.
+    // Connecter une socket UDP n'envoie rien : cela demande seulement au système quelle adresse locale serait utilisée.
     let ip = std::net::UdpSocket::bind("0.0.0.0:0").ok().and_then(|s| s.connect("192.0.2.1:9").ok().map(|_| s)).and_then(|s| s.local_addr().ok()).map(|a| a.ip()).filter(|ip| ip.is_ipv4() && !ip.is_loopback());
     (name, ip.into_iter().collect())
 }
@@ -60,7 +60,7 @@ struct Kind {
     subject: &'static str,
     dns: Vec<String>,
     ips: Vec<IpAddr>,
-    /// Subtrees the CA allows (in addition to the names of the certificate it issues).
+    /// Sous-arbres que l'autorité autorise (en plus des noms du certificat qu'elle émet).
     ranges: Vec<GeneralSubtree>,
 }
 
@@ -79,7 +79,7 @@ fn ca_params(kind: &Kind) -> Result<CertificateParams, TlsError> {
     p.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     p.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
     p.name_constraints = Some(NameConstraints { permitted_subtrees: kind.ranges.clone(), excluded_subtrees: vec![] });
-    // 10 years.
+    // 10 ans.
     p.not_before = rcgen::date_time_ymd(2024, 1, 1);
     p.not_after = rcgen::date_time_ymd(2044, 1, 1);
     Ok(p)
@@ -106,7 +106,7 @@ fn load_or_create_kind(dir: &Path, kind: Kind) -> Result<TlsMaterial, TlsError> 
         leaf.subject_alt_names.push(SanType::IpAddress(*ip));
     }
     leaf.distinguished_name.push(DnType::CommonName, kind.dns.first().map(String::as_str).unwrap_or("localhost"));
-    // Strict validators (OpenSSL strict mode, Python 3.13+) refuse a non-self-signed certificate without it.
+    // Les validateurs stricts (mode strict d'OpenSSL, Python 3.13+) refusent sans lui un certificat qui n'est pas auto-signé.
     leaf.use_authority_key_identifier_extension = true;
     leaf.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
     leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
@@ -127,7 +127,7 @@ fn load_or_create_kind(dir: &Path, kind: Kind) -> Result<TlsMaterial, TlsError> 
     Ok(TlsMaterial { server_config: Arc::new(server_config), ca_pem, ca_path: ca_cert_path, ca_subject: kind.subject.to_string(), leaf_der })
 }
 
-/// Loads the local CA from `dir` (creating it on first run) and issues a fresh server certificate signed by it.
+/// Charge l'autorité locale depuis `dir` (en la créant au premier lancement) et émet un nouveau certificat serveur signé par elle.
 pub fn load_or_create(dir: &Path) -> Result<TlsMaterial, TlsError> {
     load_or_create_kind(
         dir,
@@ -141,8 +141,8 @@ pub fn load_or_create(dir: &Path) -> Result<TlsMaterial, TlsError> {
     )
 }
 
-/// Same for the network CA, used when the server listens on the local network: the certificate also names this computer
-/// and its private address, and the CA allows this computer's name and the private ranges only.
+/// Pareil pour l'autorité réseau, utilisée quand le serveur écoute sur le réseau local : le certificat nomme aussi cet ordinateur
+/// et son adresse privée, et l'autorité n'autorise que le nom de cet ordinateur et les plages privées.
 pub fn load_or_create_network(dir: &Path) -> Result<TlsMaterial, TlsError> {
     let (name, ips) = lan_identity();
     let mut dns = vec!["localhost".to_string()];

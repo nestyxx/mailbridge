@@ -1,5 +1,5 @@
-//! The engine ties everything together: store, secrets, local SMTP server, send worker, Microsoft 365 accounts.
-//! The Tauri shell only forwards UI commands to it.
+//! Le moteur relie tout : base, secrets, serveur SMTP local, traitement d'envoi, comptes Microsoft 365.
+//! La coque Tauri ne fait que lui transmettre les commandes de l'interface.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -24,35 +24,35 @@ use crate::store::Store;
 use crate::worker::{system_clock, Clock, Worker};
 use crate::{export, tls, trust};
 
-// ---------------------------------------------------------------------------------------------- settings
+// ---------------------------------------------------------------------------------------------- réglages
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Listen on 587 (STARTTLS). Sage's port list offers 465 and 587.
+    /// Écouter sur 587 (STARTTLS). La liste de ports de Sage propose 465 et 587.
     pub listen_587: bool,
-    /// Listen on 465 (implicit TLS).
+    /// Écouter sur 465 (TLS implicite).
     pub listen_465: bool,
-    /// Listen on 25 (STARTTLS), for software that only knows the historical port.
+    /// Écouter sur 25 (STARTTLS), pour les logiciels qui ne connaissent que le port historique.
     pub listen_25: bool,
-    /// Also listen on the local network (private addresses only), with a certificate that names this computer.
+    /// Écouter aussi sur le réseau local (adresses privées seulement), avec un certificat qui nomme cet ordinateur.
     pub listen_network: bool,
-    /// Entra application (client) ID of the public client used for Microsoft 365 sign-in.
+    /// ID d'application (client) Entra du client public utilisé pour la connexion Microsoft 365.
     pub client_id: String,
     pub tenant: String,
-    /// Raw MIME is dropped after this many days (history keeps the metadata). 0 = keep forever.
+    /// Le MIME brut est supprimé après ce nombre de jours (l'historique garde les métadonnées). 0 = conserver indéfiniment.
     pub purge_days: u32,
-    /// Port of the STARTTLS listener (587 by default).
+    /// Port de l'écouteur STARTTLS (587 par défaut).
     pub port_submission: u16,
-    /// Port of the implicit-TLS listener (465 by default).
+    /// Port de l'écouteur TLS implicite (465 par défaut).
     pub port_smtps: u16,
-    /// Port of the optional historical listener (25 by default).
+    /// Port de l'écouteur historique facultatif (25 par défaut).
     pub port_smtp: u16,
-    /// Desktop notification when a delivery or a copy fails.
+    /// Notification Windows quand une distribution ou une copie échoue.
     pub notify_failures: bool,
-    /// Morning desktop notification summarising the last 24 hours.
+    /// Notification Windows du matin résumant les dernières 24 heures.
     pub daily_summary: bool,
-    /// Local hour (0-23) from which the summary is shown, once a day.
+    /// Heure locale (0-23) à partir de laquelle le résumé s'affiche, une fois par jour.
     pub summary_hour: u8,
 }
 
@@ -76,8 +76,8 @@ impl Default for Settings {
     }
 }
 
-/// Minimum delay between two background lookups of the same message at Brevo, by age: events arrive within a minute or
-/// two, then change rarely (an open, much later a click). Keeps the API usage far below Brevo's rate limits.
+/// Délai minimal entre deux recherches en arrière-plan du même message chez Brevo, selon son âge : les événements arrivent en une ou
+/// deux minutes, puis changent rarement (une ouverture, bien plus tard un clic). Garde l'usage de l'API très en dessous des limites de Brevo.
 pub fn brevo_gap(age_secs: i64, status: Option<&str>) -> i64 {
     let gap = match age_secs {
         a if a < 600 => 120,
@@ -85,7 +85,7 @@ pub fn brevo_gap(age_secs: i64, status: Option<&str>) -> i64 {
         a if a < 86_400 => 1_800,
         _ => 10_800,
     };
-    // A message already read only waits for a possible click: no need to ask often.
+    // Un message déjà lu n'attend plus qu'un clic éventuel : inutile de demander souvent.
     if status == Some("opened") {
         gap.max(1_800)
     } else {
@@ -93,7 +93,7 @@ pub fn brevo_gap(age_secs: i64, status: Option<&str>) -> i64 {
     }
 }
 
-/// A profile close to, or at, its 24-hour sending limit.
+/// Un profil proche de sa limite d'envois par 24 h, ou qui l'a atteinte.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct QuotaAlert {
     pub profile: String,
@@ -102,7 +102,7 @@ pub struct QuotaAlert {
     pub reached: bool,
 }
 
-/// What happened during the last 24 hours.
+/// Ce qui s'est passé pendant les dernières 24 heures.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DaySummary {
     pub sent: u32,
@@ -112,7 +112,7 @@ pub struct DaySummary {
     pub queued: u32,
 }
 
-/// What `export_config` writes and `import_config` reads.
+/// Ce que `export_config` écrit et que `import_config` lit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfigExport {
     pub format: u32,
@@ -125,11 +125,11 @@ pub struct ConfigExport {
 pub struct ImportReport {
     pub added: Vec<String>,
     pub skipped: Vec<String>,
-    /// Imported but disabled until their secrets / accounts are entered.
+    /// Importés mais désactivés tant que leurs secrets / comptes ne sont pas saisis.
     pub to_complete: Vec<String>,
 }
 
-/// Port overrides (tests use port 0 for ephemeral ports).
+/// Ports imposés (les tests utilisent le port 0 pour obtenir des ports éphémères).
 #[derive(Debug, Clone, Copy)]
 pub struct Ports {
     pub submission: u16,
@@ -145,9 +145,9 @@ impl Default for Ports {
 pub struct EngineConfig {
     pub data_dir: PathBuf,
     pub secrets: Arc<dyn SecretStore>,
-    /// Fixed ports (tests use port 0 for ephemeral ports). `None`: the ports come from the settings.
+    /// Ports imposés (les tests utilisent le port 0 pour obtenir des ports éphémères). `None` : les ports viennent des réglages.
     pub ports: Option<Ports>,
-    /// Overridable for tests.
+    /// Modifiable pour les tests.
     pub graph_base: String,
     pub authority: String,
 }
@@ -160,7 +160,7 @@ impl EngineConfig {
 
 // ---------------------------------------------------------------------------------------------- diagnostics
 
-/// Ring buffer of the SMTP dialogue (content-free by construction, see `smtp`).
+/// Tampon circulaire du dialogue SMTP (sans contenu par construction, voir `smtp`).
 #[derive(Default)]
 pub struct DiagBuffer {
     lines: Mutex<VecDeque<String>>,
@@ -198,7 +198,7 @@ impl Diagnostics for DiagBuffer {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- M365 accounts
+// ---------------------------------------------------------------------------------------------- comptes M365
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct M365Data {
@@ -208,7 +208,7 @@ pub struct M365Data {
     pub display_name: String,
     pub upn: String,
     pub aliases: Vec<String>,
-    /// Delegated / shared mailboxes added by the user and verified by a probe.
+    /// Boîtes déléguées / partagées ajoutées par l'utilisateur et vérifiées par un essai.
     pub mailboxes: Vec<String>,
 }
 
@@ -222,7 +222,7 @@ fn refresh_key(account_id: &str) -> String {
     format!("m365/{account_id}/refresh-token")
 }
 
-/// Access tokens for connected Microsoft 365 accounts: cached in memory, refreshed from the stored refresh token.
+/// Jetons d'accès des comptes Microsoft 365 connectés : gardés en mémoire, renouvelés à partir du jeton de renouvellement stocké.
 pub struct M365Tokens {
     http: reqwest::Client,
     store: Arc<Store>,
@@ -233,7 +233,7 @@ pub struct M365Tokens {
 }
 
 impl M365Tokens {
-    /// For developer tools (examples) that need a token provider without starting the whole engine.
+    /// Pour les outils de développement (exemples) qui ont besoin d'un fournisseur de jetons sans démarrer tout le moteur.
     pub fn new(store: Arc<Store>, secrets: Arc<dyn SecretStore>) -> Self {
         Self { http: reqwest::Client::new(), store, secrets, authority: oauth::DEFAULT_AUTHORITY.into(), cache: Mutex::new(HashMap::new()), clock: system_clock() }
     }
@@ -248,9 +248,9 @@ impl TokenProvider for M365Tokens {
                 return Ok(tok);
             }
         }
-        let account = self.store.get_account(account_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("Microsoft 365 account no longer exists".into()))?;
-        let data: M365Data = serde_json::from_value(account.data).map_err(|e| ProviderError::Permanent(format!("corrupt account data: {e}")))?;
-        let rt = self.secrets.get(&refresh_key(account_id)).ok_or_else(|| ProviderError::Permanent("Microsoft 365 account is not connected: reconnect it in the Accounts tab".into()))?;
+        let account = self.store.get_account(account_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("le compte Microsoft 365 n'existe plus".into()))?;
+        let data: M365Data = serde_json::from_value(account.data).map_err(|e| ProviderError::Permanent(format!("données du compte corrompues : {e}")))?;
+        let rt = self.secrets.get(&refresh_key(account_id)).ok_or_else(|| ProviderError::Permanent("le compte Microsoft 365 n'est pas connecté : reconnectez-le dans l'onglet Comptes".into()))?;
         let cfg = OAuthConfig { authority: self.authority.clone(), ..OAuthConfig::m365(&data.client_id, &data.tenant) };
         match oauth::refresh(&self.http, &cfg, &rt, now).await {
             Ok(t) => {
@@ -262,8 +262,8 @@ impl TokenProvider for M365Tokens {
                 }
                 Ok(t.access_token)
             }
-            Err(OAuthError::ReauthRequired) => Err(ProviderError::Permanent("Microsoft 365 sign-in expired or revoked: reconnect the account in the Accounts tab".into())),
-            Err(OAuthError::Failed(e)) => Err(ProviderError::Temporary(format!("Microsoft 365 token refresh failed: {e}"))),
+            Err(OAuthError::ReauthRequired) => Err(ProviderError::Permanent("la connexion Microsoft 365 a expiré ou a été révoquée : reconnectez le compte dans l'onglet Comptes".into())),
+            Err(OAuthError::Failed(e)) => Err(ProviderError::Temporary(format!("le renouvellement du jeton Microsoft 365 a échoué : {e}"))),
         }
     }
 }
@@ -276,7 +276,7 @@ impl TokenProvider for StaticToken {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- providers
+// ---------------------------------------------------------------------------------------------- fournisseurs
 
 struct RealProviders {
     store: Arc<Store>,
@@ -286,11 +286,11 @@ struct RealProviders {
 
 impl RealProviders {
     fn m365(&self, account_id: &str) -> Result<M365Data, ProviderError> {
-        let a = self.store.get_account(account_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("Microsoft 365 account no longer exists".into()))?;
-        serde_json::from_value(a.data).map_err(|e| ProviderError::Permanent(format!("corrupt account data: {e}")))
+        let a = self.store.get_account(account_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("le compte Microsoft 365 n'existe plus".into()))?;
+        serde_json::from_value(a.data).map_err(|e| ProviderError::Permanent(format!("données du compte corrompues : {e}")))
     }
     fn secret(&self, key: &str) -> Result<String, ProviderError> {
-        self.secrets.get(key).ok_or_else(|| ProviderError::Permanent("a credential is missing from the secret store: edit the profile and enter it again".into()))
+        self.secrets.get(key).ok_or_else(|| ProviderError::Permanent("un identifiant manque dans le coffre de secrets : modifiez le profil et saisissez-le de nouveau".into()))
     }
 }
 
@@ -315,7 +315,7 @@ impl Providers for RealProviders {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- engine
+// ---------------------------------------------------------------------------------------------- moteur
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -332,7 +332,7 @@ pub struct ListenerStatus {
     pub error: Option<String>,
 }
 
-/// Secrets typed in the profile form. `None` keeps the stored value.
+/// Secrets saisis dans le formulaire du profil. `None` garde la valeur stockée.
 #[derive(Debug, Default, Deserialize)]
 pub struct ProfileSecrets {
     pub smtp_password: Option<String>,
@@ -340,21 +340,21 @@ pub struct ProfileSecrets {
     pub brevo_api_key: Option<String>,
 }
 
-/// The certificate authority the server currently relies on (local, or network when listening on the network).
+/// L'autorité de certification sur laquelle le serveur s'appuie actuellement (locale, ou réseau quand il écoute sur le réseau).
 #[derive(Debug, Clone)]
 pub struct CaInfo {
     pub path: PathBuf,
     pub subject: String,
 }
 
-/// What other computers need to know to reach this server.
+/// Ce que les autres ordinateurs doivent savoir pour joindre ce serveur.
 #[derive(Debug, Clone, Serialize)]
 pub struct NetworkInfo {
     pub hostname: Option<String>,
     pub addresses: Vec<String>,
 }
 
-/// Outcome of one step of "test the connection".
+/// Résultat d'une étape de « Tester la connexion ».
 #[derive(Debug, Clone, Serialize)]
 pub struct CheckResult {
     pub label: String,
@@ -382,9 +382,9 @@ pub struct Engine {
     connects: Mutex<HashMap<String, ConnectState>>,
     authority: String,
     brevo_error: Mutex<Option<String>>,
-    /// When each message was last looked up at Brevo (the background refresh asks less and less often as a message ages).
+    /// Quand chaque message a été interrogé chez Brevo pour la dernière fois (le rafraîchissement en arrière-plan demande de moins en moins souvent à mesure qu'un message vieillit).
     brevo_checked: Mutex<HashMap<i64, i64>>,
-    /// No background lookup before this instant (set when Brevo answers "rate limit reached").
+    /// Aucune recherche en arrière-plan avant cet instant (fixé quand Brevo répond « limite de requêtes atteinte »).
     brevo_backoff_until: std::sync::atomic::AtomicI64,
 }
 
@@ -398,7 +398,7 @@ pub enum EngineError {
 impl From<crate::store::StoreError> for EngineError {
     fn from(e: crate::store::StoreError) -> Self {
         match e {
-            crate::store::StoreError::NotFound => EngineError::Invalid("nothing to do for this message in its current state".into()),
+            crate::store::StoreError::NotFound => EngineError::Invalid("rien à faire pour ce message dans son état actuel".into()),
             e => EngineError::Other(e.to_string()),
         }
     }
@@ -408,7 +408,7 @@ fn invalid<T>(m: &str) -> Res<T> {
     Err(EngineError::Invalid(m.into()))
 }
 
-/// A synthetic message for a profile: same shape as what Sage would submit.
+/// Un message synthétique pour un profil : même forme que ce que soumettrait Sage.
 pub fn test_message(p: &Profile, to: &str, now: i64) -> NewMessage {
     let from = &p.sender_email;
     let lines = [
@@ -420,7 +420,7 @@ pub fn test_message(p: &Profile, to: &str, now: i64) -> NewMessage {
         "MIME-Version: 1.0".to_string(),
         "Content-Type: text/plain; charset=utf-8".to_string(),
         String::new(),
-        format!("This is a test message sent by MailBridge (profile {}).", p.name),
+        format!("Ceci est un message de test envoyé par MailBridge (profil {}).", p.name),
         String::new(),
     ];
     let raw = lines.join("\r\n");
@@ -428,7 +428,7 @@ pub fn test_message(p: &Profile, to: &str, now: i64) -> NewMessage {
     NewMessage { profile_id: p.id.clone(), mail_from: from.clone(), recipients: vec![to.into()], subject: info.subject, header_from: info.from, message_id: info.message_id, attachments: 0, raw: raw.into_bytes(), copy_required: p.copy.is_some() }
 }
 
-/// Same as [`test_message`] with a binary attachment of `kb` kilobytes (for realistic tests of invoices with a PDF).
+/// Comme [`test_message`] avec une pièce jointe binaire de `kb` kilo-octets (pour des essais réalistes de factures avec un PDF).
 pub fn test_message_with_attachment(p: &Profile, to: &str, now: i64, kb: usize) -> NewMessage {
     use base64::Engine as _;
     let mut m = test_message(p, to, now);
@@ -449,7 +449,7 @@ pub fn test_message_with_attachment(p: &Profile, to: &str, now: i64, kb: usize) 
 }
 
 impl Engine {
-    /// Opens the database, issues the certificates, starts the worker and the SMTP listeners.
+    /// Ouvre la base, émet les certificats, démarre le traitement d'envoi et les écouteurs SMTP.
     pub async fn start(cfg: EngineConfig) -> Res<Arc<Engine>> {
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| EngineError::Other(e.to_string()))?;
         let store = Arc::new(Store::open(&cfg.data_dir.join("mailbridge.db"))?);
@@ -488,7 +488,7 @@ impl Engine {
             brevo_backoff_until: std::sync::atomic::AtomicI64::new(0),
         });
         engine.restart_listeners().await;
-        // Delivery statuses of Brevo messages are refreshed in the background (Brevo reports events a minute or two late).
+        // Les statuts de distribution des messages Brevo sont rafraîchis en arrière-plan (Brevo signale les événements une à deux minutes en retard).
         let bg = engine.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(15)).await;
@@ -505,7 +505,7 @@ impl Engine {
         Ok(engine)
     }
 
-    // ---- settings and listeners
+    // ---- réglages et écouteurs
 
     pub fn settings(&self) -> Res<Settings> {
         Ok(self.store.get_setting("settings")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
@@ -515,15 +515,15 @@ impl Engine {
         let enabled: Vec<(bool, u16, &str)> = vec![(s.listen_587, s.port_submission, "STARTTLS"), (s.listen_465, s.port_smtps, "TLS"), (s.listen_25, s.port_smtp, "historique")];
         for (on, port, name) in &enabled {
             if *on && *port == 0 {
-                return invalid(&format!("the {name} port must be between 1 and 65535"));
+                return invalid(&format!("le port {name} doit être compris entre 1 et 65535"));
             }
         }
         if s.listen_network && !enabled.iter().any(|(on, _, _)| *on) {
-            return invalid("enable at least one listener to listen on the network");
+            return invalid("activez au moins un écouteur pour écouter sur le réseau");
         }
         let used: Vec<u16> = enabled.iter().filter(|(on, _, _)| *on).map(|(_, p, _)| *p).collect();
         if (1..used.len()).any(|i| used[..i].contains(&used[i])) {
-            return invalid("two listeners cannot use the same port");
+            return invalid("deux écouteurs ne peuvent pas utiliser le même port");
         }
         self.store.set_setting("settings", &serde_json::to_string(&s).map_err(|e| EngineError::Other(e.to_string()))?)?;
         Ok(self.restart_listeners().await)
@@ -537,7 +537,7 @@ impl Engine {
         if let Some(old) = self.smtp.lock().ok().and_then(|mut g| g.take()) {
             old.shutdown();
             drop(old);
-            tokio::time::sleep(Duration::from_millis(50)).await; // let the sockets close before rebinding
+            tokio::time::sleep(Duration::from_millis(50)).await; // laisser les sockets se fermer avant de réserver à nouveau
         }
         let s = self.settings().unwrap_or_default();
         let bind_ip: [u8; 4] = if s.listen_network { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
@@ -561,12 +561,12 @@ impl Engine {
             kinds.push("STARTTLS");
         }
         let backend = Arc::new(QueueBackend { store: self.store.clone(), secrets: self.secrets.clone(), wake: self.wake.clone(), clock: self.clock.clone() });
-        // On the network the server presents a certificate that names this computer, signed by the network CA.
+        // Sur le réseau, le serveur présente un certificat qui nomme cet ordinateur, signé par l'autorité réseau.
         let (tls, ca) = if s.listen_network {
             match tls::load_or_create_network(&self.data_dir.join("tls")) {
                 Ok(m) => (m.server_config, CaInfo { path: m.ca_path, subject: m.ca_subject }),
                 Err(e) => {
-                    self.diag.event(&format!("network certificate unavailable, falling back to the local one: {e}"));
+                    self.diag.event(&format!("certificat réseau indisponible, retour au certificat local : {e}"));
                     (self.tls.clone(), self.ca_local.clone())
                 }
             }
@@ -603,7 +603,7 @@ impl Engine {
         self.paused.load(Ordering::Relaxed)
     }
 
-    /// Pauses or resumes sending. Messages keep being accepted from the software and queued; nothing leaves while paused.
+    /// Met en pause ou reprend l'envoi. Les messages continuent d'être acceptés du logiciel et mis en file ; rien ne part pendant la pause.
     pub fn set_paused(&self, on: bool) -> Res<()> {
         self.store.set_setting("paused", if on { "1" } else { "0" })?;
         self.paused.store(on, Ordering::Relaxed);
@@ -611,20 +611,20 @@ impl Engine {
         Ok(())
     }
 
-    // ---- configuration export / import (no secrets)
+    // ---- export / import de la configuration (sans secrets)
 
-    /// The profiles and settings as pretty JSON. Secrets (local passwords, SMTP / API keys, tokens) are never included.
+    /// Les profils et les réglages en JSON lisible. Les secrets (mots de passe locaux, clés SMTP / API, jetons) ne sont jamais inclus.
     pub fn export_config(&self) -> Res<String> {
         let doc = ConfigExport { format: 1, exported_at: crate::time::iso((self.clock)()), settings: self.settings()?, profiles: self.store.list_profiles()? };
         serde_json::to_string_pretty(&doc).map_err(|e| EngineError::Other(e.to_string()))
     }
 
-    /// Imports profiles and settings. Existing SMTP logins are skipped. Imported profiles get a new local password and are
-    /// created **disabled** when they need a secret or an account that this installation does not have yet.
+    /// Importe profils et réglages. Les identifiants SMTP existants sont ignorés. Les profils importés reçoivent un nouveau mot de passe local et sont
+    /// créés **désactivés** quand ils ont besoin d'un secret ou d'un compte que cette installation n'a pas encore.
     pub async fn import_config(&self, json: &str) -> Res<ImportReport> {
-        let doc: ConfigExport = serde_json::from_str(json).map_err(|e| EngineError::Invalid(format!("not a MailBridge configuration file: {e}")))?;
+        let doc: ConfigExport = serde_json::from_str(json).map_err(|e| EngineError::Invalid(format!("ce n'est pas un fichier de configuration MailBridge : {e}")))?;
         if doc.format != 1 {
-            return invalid("unsupported configuration file version");
+            return invalid("version du fichier de configuration non prise en charge");
         }
         let mut report = ImportReport::default();
         let existing = self.store.list_profiles()?;
@@ -662,7 +662,7 @@ impl Engine {
             report.added.push(p.name);
         }
         let mut settings = doc.settings;
-        // The Entra client id and tenant are kept when the file has none (a file exported before they were configured).
+        // L'ID client et le locataire Entra sont conservés quand le fichier n'en a pas (fichier exporté avant leur configuration).
         let current = self.settings()?;
         if settings.client_id.is_empty() {
             settings.client_id = current.client_id;
@@ -672,7 +672,7 @@ impl Engine {
         Ok(report)
     }
 
-    // ---- profiles
+    // ---- profils
 
     pub fn local_password(&self, profile_id: &str) -> Option<String> {
         self.secrets.get(&local_secret_key(profile_id))
@@ -680,52 +680,52 @@ impl Engine {
 
     pub fn regenerate_local_password(&self, profile_id: &str) -> Res<String> {
         if self.store.get_profile(profile_id)?.is_none() {
-            return invalid("unknown profile");
+            return invalid("profil inconnu");
         }
         let pw = generate_password();
         self.secrets.set(&local_secret_key(profile_id), &pw).map_err(EngineError::Other)?;
         Ok(pw)
     }
 
-    /// Sets the local SMTP password chosen by the user, for software whose configuration is shared between several
-    /// computers (Sage 50): every computer running MailBridge must then use the same login and password.
+    /// Définit le mot de passe SMTP local choisi par l'utilisateur, pour les logiciels dont la configuration est partagée entre plusieurs
+    /// ordinateurs (Sage 50) : chaque ordinateur qui fait tourner MailBridge doit alors utiliser les mêmes identifiant et mot de passe.
     pub fn set_local_password(&self, profile_id: &str, password: &str) -> Res<()> {
         if self.store.get_profile(profile_id)?.is_none() {
-            return invalid("unknown profile");
+            return invalid("profil inconnu");
         }
         let n = password.chars().count();
         if n < 8 {
-            return invalid("the password must have at least 8 characters");
+            return invalid("le mot de passe doit comporter au moins 8 caractères");
         }
         if n > 128 {
-            return invalid("the password is too long (128 characters at most)");
+            return invalid("le mot de passe est trop long (128 caractères au plus)");
         }
         if password.chars().any(|c| c.is_control()) {
-            return invalid("the password cannot contain control characters");
+            return invalid("le mot de passe ne peut pas contenir de caractères de contrôle");
         }
         if password.trim() != password {
-            return invalid("the password cannot start or end with a space");
+            return invalid("le mot de passe ne peut pas commencer ni finir par une espace");
         }
         self.secrets.set(&local_secret_key(profile_id), password).map_err(EngineError::Other)
     }
 
-    /// Creates or updates a profile. An empty `id` creates one (and generates its local SMTP password).
+    /// Crée ou met à jour un profil. Un `id` vide en crée un (et génère son mot de passe SMTP local).
     pub fn save_profile(&self, mut p: Profile, sec: ProfileSecrets) -> Res<Profile> {
         p.name = p.name.trim().to_string();
         p.smtp_login = p.smtp_login.trim().to_string();
         p.sender_email = p.sender_email.trim().to_string();
         if p.name.is_empty() {
-            return invalid("the profile needs a name");
+            return invalid("le profil doit avoir un nom");
         }
         if p.smtp_login.is_empty() || p.smtp_login.contains(char::is_whitespace) {
-            return invalid("the local SMTP login must not be empty or contain spaces");
+            return invalid("l'identifiant SMTP local ne doit pas être vide ni contenir d'espaces");
         }
         if !p.sender_email.contains('@') {
-            return invalid("the sender address looks invalid");
+            return invalid("l'adresse expéditrice semble invalide");
         }
         p.bcc = p.bcc.iter().flat_map(|b| b.split([',', ';'])).map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
         if let Some(bad) = p.bcc.iter().find(|b| !b.contains('@') || b.contains(char::is_whitespace)) {
-            return invalid(&format!("the blind copy address {bad:?} looks invalid"));
+            return invalid(&format!("l'adresse de copie cachée {bad:?} semble invalide"));
         }
         p.daily_limit = p.daily_limit.filter(|n| *n > 0);
         let is_new = p.id.is_empty();
@@ -736,24 +736,24 @@ impl Engine {
         match &mut p.transport {
             TransportConfig::Smtp { host, port, username, secret_ref, .. } => {
                 if host.trim().is_empty() || *port == 0 {
-                    return invalid("SMTP server and port are required");
+                    return invalid("le serveur et le port SMTP sont obligatoires");
                 }
                 *secret_ref = format!("smtp/{id}");
                 if let Some(pw) = &sec.smtp_password {
                     self.secrets.set(secret_ref, pw).map_err(EngineError::Other)?;
                 } else if !username.is_empty() && self.secrets.get(secret_ref).is_none() {
-                    return invalid("enter the SMTP password");
+                    return invalid("saisissez le mot de passe SMTP");
                 }
             }
             TransportConfig::Brevo { smtp_login, smtp_secret_ref, api_secret_ref } => {
                 if smtp_login.trim().is_empty() {
-                    return invalid("enter the Brevo SMTP login");
+                    return invalid("saisissez l'identifiant SMTP Brevo");
                 }
                 *smtp_secret_ref = format!("brevo-smtp/{id}");
                 if let Some(k) = &sec.brevo_smtp_key {
                     self.secrets.set(smtp_secret_ref, k).map_err(EngineError::Other)?;
                 } else if self.secrets.get(smtp_secret_ref).is_none() {
-                    return invalid("enter the Brevo SMTP key");
+                    return invalid("saisissez la clé SMTP Brevo");
                 }
                 match &sec.brevo_api_key {
                     Some(k) if !k.is_empty() => {
@@ -772,25 +772,25 @@ impl Engine {
             TransportConfig::Graph { account_id, mailbox, mode } => {
                 let data = self.m365_data(account_id)?;
                 if !data.all_mailboxes().iter().any(|m| m.eq_ignore_ascii_case(mailbox)) {
-                    return invalid("this mailbox is not known for the selected account: add it in the Accounts tab first");
+                    return invalid("cette boîte n'est pas connue pour le compte choisi : ajoutez-la d'abord dans l'onglet Comptes");
                 }
-                // Sending from a delegated mailbox is never "own mailbox": it needs Send As or Send on Behalf.
+                // Envoyer depuis une boîte déléguée n'est jamais « sa propre boîte » : il faut Envoyer en tant que ou Envoyer de la part de.
                 if *mode == GraphSendMode::Own && !data.address.eq_ignore_ascii_case(mailbox) && !data.aliases.iter().any(|a| a.eq_ignore_ascii_case(mailbox)) {
                     *mode = GraphSendMode::SendAs;
                 }
                 if p.copy.is_some() {
-                    return invalid("a Microsoft 365 profile already saves into Sent Items: the extra copy is only for other transports");
+                    return invalid("un profil Microsoft 365 range déjà dans les Éléments envoyés : la copie supplémentaire ne concerne que les autres transports");
                 }
             }
         }
         if let Some(c) = &p.copy {
             let data = self.m365_data(&c.account_id)?;
             if !data.all_mailboxes().iter().any(|m| m.eq_ignore_ascii_case(&c.mailbox)) {
-                return invalid("the copy mailbox is not known for the selected account: add it in the Accounts tab first");
+                return invalid("la boîte de copie n'est pas connue pour le compte choisi : ajoutez-la d'abord dans l'onglet Comptes");
             }
         }
         self.store.upsert_profile(&p).map_err(|e| match e {
-            crate::store::StoreError::Db(rusqlite::Error::SqliteFailure(f, _)) if f.code == rusqlite::ErrorCode::ConstraintViolation => EngineError::Invalid("another profile already uses this SMTP login".into()),
+            crate::store::StoreError::Db(rusqlite::Error::SqliteFailure(f, _)) if f.code == rusqlite::ErrorCode::ConstraintViolation => EngineError::Invalid("un autre profil utilise déjà cet identifiant SMTP".into()),
             e => EngineError::Other(e.to_string()),
         })?;
         if is_new || self.secrets.get(&local_secret_key(&id)).is_none() {
@@ -807,21 +807,21 @@ impl Engine {
         Ok(())
     }
 
-    /// Queues a synthetic message through the normal pipeline (transport, then copy if configured).
+    /// Met en file un message synthétique par le circuit normal (transport, puis copie si elle est configurée).
     pub fn enqueue_test(&self, profile_id: &str, to: &str) -> Res<i64> {
-        let p = self.store.get_profile(profile_id)?.ok_or_else(|| EngineError::Invalid("unknown profile".into()))?;
+        let p = self.store.get_profile(profile_id)?.ok_or_else(|| EngineError::Invalid("profil inconnu".into()))?;
         if !to.contains('@') {
-            return invalid("enter a valid test recipient");
+            return invalid("saisissez un destinataire de test valide");
         }
         let id = self.store.insert_message(&test_message(&p, to, (self.clock)()), (self.clock)())?;
         self.wake.notify_one();
         Ok(id)
     }
 
-    // ---- connection test
+    // ---- test de connexion
 
-    /// "Test the connection" of a profile as typed in the form (secrets left empty fall back to the stored ones): connects and
-    /// authenticates to the transport and checks access to the archive mailbox. Sends nothing.
+    /// « Tester la connexion » d'un profil tel que saisi dans le formulaire (les secrets laissés vides reprennent les valeurs stockées) : se connecte et
+    /// s'authentifie auprès du transport et vérifie l'accès à la boîte d'archivage. N'envoie rien.
     pub async fn test_transport(&self, p: Profile, sec: ProfileSecrets) -> Vec<CheckResult> {
         let id = p.id.clone();
         let stored = |prefix: &str| if id.is_empty() { None } else { self.secrets.get(&format!("{prefix}/{id}")) };
@@ -856,7 +856,7 @@ impl Engine {
         out
     }
 
-    // ---- history actions
+    // ---- actions de l'historique
 
     pub fn resend(&self, id: i64) -> Res<()> {
         self.store.resend_transport(id, (self.clock)(), true)?;
@@ -874,15 +874,15 @@ impl Engine {
         Ok(export::messages_csv(&self.store.list_messages(profile_id, text, 100_000)?))
     }
 
-    /// Looks up the Brevo delivery status of a message (needs the profile's API key).
+    /// Cherche le statut de distribution d'un message chez Brevo (nécessite la clé d'API du profil).
     pub async fn refresh_brevo_status(&self, id: i64) -> Res<Option<String>> {
-        let m = self.store.get_message(id)?.ok_or_else(|| EngineError::Invalid("unknown message".into()))?;
-        let p = self.store.get_profile(&m.profile_id)?.ok_or_else(|| EngineError::Invalid("unknown profile".into()))?;
+        let m = self.store.get_message(id)?.ok_or_else(|| EngineError::Invalid("message inconnu".into()))?;
+        let p = self.store.get_profile(&m.profile_id)?.ok_or_else(|| EngineError::Invalid("profil inconnu".into()))?;
         let TransportConfig::Brevo { api_secret_ref: Some(r), .. } = &p.transport else {
-            return invalid("this profile has no Brevo API key: add one to see delivery statuses");
+            return invalid("ce profil n'a pas de clé d'API Brevo : ajoutez-en une pour voir les statuts de distribution");
         };
-        let Some(pid) = m.provider_message_id else { return invalid("this message has no Brevo message id yet") };
-        let key = self.secrets.get(r).ok_or_else(|| EngineError::Invalid("the Brevo API key is missing: edit the profile".into()))?;
+        let Some(pid) = m.provider_message_id else { return invalid("ce message n'a pas encore d'identifiant de message Brevo") };
+        let key = self.secrets.get(r).ok_or_else(|| EngineError::Invalid("la clé d'API Brevo est manquante : modifiez le profil".into()))?;
         match brevo::message_status(&self.http, brevo::API_BASE, &key, &pid).await {
             Ok(status) => {
                 self.set_brevo_error(None);
@@ -904,14 +904,14 @@ impl Engine {
         }
     }
 
-    /// Why Brevo statuses cannot be refreshed right now (IP not authorised, bad key...), if that is the case.
+    /// Pourquoi les statuts Brevo ne peuvent pas être rafraîchis pour l'instant (IP non autorisée, mauvaise clé…), le cas échéant.
     pub fn brevo_error(&self) -> Option<String> {
         self.brevo_error.lock().ok().and_then(|g| g.clone())
     }
 
-    /// One pass of the background refresh: messages delivered through Brevo whose status may still change. A message is asked
-    /// about often while it is young and rarely afterwards ([`brevo_gap`]); a rate limit from Brevo pauses everything for a while
-    /// without any alarm (it is not an error of the account).
+    /// Un passage du rafraîchissement en arrière-plan : messages distribués par Brevo dont le statut peut encore changer. On interroge un message
+    /// souvent quand il est jeune et rarement ensuite ([`brevo_gap`]) ; une limite de requêtes de Brevo met tout en pause un moment
+    /// sans aucune alarme (ce n'est pas une erreur du compte).
     pub async fn poll_brevo_statuses(&self) {
         const FINAL: [&str; 7] = ["clicked", "hard bounce", "invalid address", "blocked", "marked as spam", "unsubscribed", "error"];
         let now = (self.clock)();
@@ -928,7 +928,7 @@ impl Engine {
                 continue;
             }
             let age = now - m.sent_at.unwrap_or(m.received_at);
-            // A message that was opened more than a day ago is not worth asking about for a click any more.
+            // Un message ouvert il y a plus d'un jour ne mérite plus qu'on demande s'il y a eu un clic.
             if status == Some("opened") && age > 86_400 {
                 continue;
             }
@@ -952,15 +952,15 @@ impl Engine {
                         }
                     }
                 }
-                Err(e) if e.contains("rate limit") => {
-                    // Not an account problem: wait, quietly.
+                Err(e) if e.contains("limite de requêtes") => {
+                    // Pas un problème de compte : attendre, discrètement.
                     self.brevo_backoff_until.store(now + 15 * 60, Ordering::Relaxed);
                     self.set_brevo_error(None);
                     return;
                 }
                 Err(e) => {
                     self.set_brevo_error(Some(e));
-                    return; // the same error would repeat for every message
+                    return; // la même erreur se répéterait pour chaque message
                 }
             }
             done += 1;
@@ -971,13 +971,13 @@ impl Engine {
         }
     }
 
-    /// When Sage (or any client) last authenticated with this profile's local login.
+    /// Quand Sage (ou tout autre client) s'est authentifié pour la dernière fois avec l'identifiant local de ce profil.
     pub fn last_login(&self, profile_id: &str) -> Option<i64> {
         self.store.get_setting(&format!("last_login/{profile_id}")).ok().flatten().and_then(|v| v.parse().ok())
     }
 
-    /// Profiles that crossed 80 % or 100 % of their 24-hour limit since the last call (each level is announced once; the
-    /// level is forgotten when the usage drops below it, so the next climb is announced again).
+    /// Profils qui ont franchi 80 % ou 100 % de leur limite de 24 h depuis le dernier appel (chaque niveau est annoncé une fois ; le
+    /// niveau est oublié quand l'usage repasse en dessous, si bien que la montée suivante est annoncée de nouveau).
     pub fn quota_alerts(&self) -> Vec<QuotaAlert> {
         let now = (self.clock)();
         let mut out = Vec::new();
@@ -997,7 +997,7 @@ impl Engine {
         out
     }
 
-    /// Counts for the last 24 hours (by reception time).
+    /// Décompte des dernières 24 heures (selon l'heure de réception).
     pub fn day_summary(&self) -> DaySummary {
         let since = (self.clock)() - 86_400;
         let mut d = DaySummary::default();
@@ -1017,8 +1017,8 @@ impl Engine {
         d
     }
 
-    /// The morning summary, once per local day, from `summary_hour` on, and only when there was something to report.
-    /// `local_hour` / `local_date` come from the caller (the engine has no time-zone knowledge).
+    /// Le résumé du matin, une fois par jour local, à partir de `summary_hour`, et seulement s'il y avait quelque chose à signaler.
+    /// `local_hour` / `local_date` viennent de l'appelant (le moteur ne connaît pas les fuseaux horaires).
     pub fn summary_due(&self, local_hour: u32, local_date: &str) -> Option<DaySummary> {
         let s = self.settings().ok()?;
         if !s.daily_summary || local_hour < u32::from(s.summary_hour.min(23)) {
@@ -1032,23 +1032,23 @@ impl Engine {
         (d != DaySummary::default()).then_some(d)
     }
 
-    /// Failures the user has not been told about yet (for desktop notifications).
+    /// Échecs dont l'utilisateur n'a pas encore été prévenu (pour les notifications Windows).
     pub fn take_failures(&self) -> Vec<MessageRecord> {
         self.store.take_unnotified_failures().unwrap_or_default()
     }
 
-    // ---- Microsoft 365 accounts
+    // ---- comptes Microsoft 365
 
     pub fn m365_data(&self, account_id: &str) -> Res<M365Data> {
-        let a = self.store.get_account(account_id)?.ok_or_else(|| EngineError::Invalid("unknown Microsoft 365 account".into()))?;
+        let a = self.store.get_account(account_id)?.ok_or_else(|| EngineError::Invalid("compte Microsoft 365 inconnu".into()))?;
         serde_json::from_value(a.data).map_err(|e| EngineError::Other(e.to_string()))
     }
 
-    /// Starts a browser sign-in. Returns `(attempt_id, url_to_open)`; poll `connect_state(attempt_id)`.
+    /// Démarre une connexion par le navigateur. Renvoie `(attempt_id, url_à_ouvrir)` ; interroger `connect_state(attempt_id)`.
     pub async fn connect_m365_begin(self: &Arc<Self>) -> Res<(String, String)> {
         let s = self.settings()?;
         if s.client_id.trim().is_empty() {
-            return invalid("enter the Entra application (client) ID in Settings first (see docs/entra-app-registration.md)");
+            return invalid("saisissez d'abord l'ID d'application (client) Entra dans les Réglages (voir docs/entra-app-registration.md)");
         }
         let cfg = OAuthConfig { authority: self.authority.clone(), ..OAuthConfig::m365(s.client_id.trim(), s.tenant.trim()) };
         let pending = oauth::begin(&cfg).await.map_err(|e| EngineError::Other(e.to_string()))?;
@@ -1073,10 +1073,10 @@ impl Engine {
         let code = pending.wait_for_code(Duration::from_secs(300)).await?;
         let now = (self.clock)();
         let tokens = oauth::exchange_code(&self.http, &cfg, &code, now).await.map_err(|e| e.to_string())?;
-        let refresh = tokens.refresh_token.clone().ok_or("Microsoft did not return a refresh token (is the offline_access permission granted?)")?;
+        let refresh = tokens.refresh_token.clone().ok_or("Microsoft n'a pas renvoyé de jeton de renouvellement (l'autorisation offline_access est-elle accordée ?)")?;
         let one_shot = GraphClient { http: self.http.clone(), base: self.graph.base.clone(), tokens: Arc::new(StaticToken(tokens.access_token.clone())) };
         let me: MeInfo = one_shot.me("tmp").await.map_err(|e| e.to_string())?;
-        // Reconnecting the same user updates the existing account (and keeps its delegated mailboxes).
+        // Reconnecter le même utilisateur met à jour le compte existant (et garde ses boîtes déléguées).
         let existing = self.store.list_accounts().map_err(|e| e.to_string())?.into_iter().find(|a| a.kind == "m365" && serde_json::from_value::<M365Data>(a.data.clone()).map(|d| d.upn.eq_ignore_ascii_case(&me.user_principal_name)).unwrap_or(false));
         let (id, mailboxes) = match &existing {
             Some(a) => (a.id.clone(), serde_json::from_value::<M365Data>(a.data.clone()).map(|d| d.mailboxes).unwrap_or_default()),
@@ -1095,19 +1095,19 @@ impl Engine {
         self.connects.lock().ok()?.get(attempt).cloned()
     }
 
-    /// Adds a delegated / shared mailbox after probing it (reads its Sent Items folder).
+    /// Ajoute une boîte déléguée / partagée après l'avoir vérifiée (lit son dossier Éléments envoyés).
     pub async fn add_mailbox(&self, account_id: &str, address: &str) -> Res<()> {
         let address = address.trim();
         if !address.contains('@') {
-            return invalid("enter a valid mailbox address");
+            return invalid("saisissez une adresse de boîte valide");
         }
         let mut data = self.m365_data(account_id)?;
         if data.all_mailboxes().iter().any(|m| m.eq_ignore_ascii_case(address)) {
-            return invalid("this mailbox is already listed");
+            return invalid("cette boîte est déjà dans la liste");
         }
         self.graph.probe_mailbox(account_id, address).await.map_err(|e| EngineError::Invalid(e.to_string()))?;
         data.mailboxes.push(address.to_string());
-        let a = self.store.get_account(account_id)?.ok_or_else(|| EngineError::Invalid("unknown account".into()))?;
+        let a = self.store.get_account(account_id)?.ok_or_else(|| EngineError::Invalid("compte inconnu".into()))?;
         self.store.upsert_account(&Account { data: serde_json::to_value(&data).map_err(|e| EngineError::Other(e.to_string()))?, ..a })?;
         Ok(())
     }
@@ -1119,20 +1119,20 @@ impl Engine {
                 || p.copy.as_ref().is_some_and(|c| c.account_id == account_id && c.mailbox.eq_ignore_ascii_case(address))
         });
         if in_use {
-            return invalid("a profile still uses this mailbox");
+            return invalid("un profil utilise encore cette boîte");
         }
         data.mailboxes.retain(|m| !m.eq_ignore_ascii_case(address));
-        let a = self.store.get_account(account_id)?.ok_or_else(|| EngineError::Invalid("unknown account".into()))?;
+        let a = self.store.get_account(account_id)?.ok_or_else(|| EngineError::Invalid("compte inconnu".into()))?;
         self.store.upsert_account(&Account { data: serde_json::to_value(&data).map_err(|e| EngineError::Other(e.to_string()))?, ..a })?;
         Ok(())
     }
 
-    /// Re-probes a mailbox and reports the explicit reason when it fails (missing right, wrong address...).
+    /// Revérifie une boîte et indique la raison explicite en cas d'échec (droit manquant, mauvaise adresse…).
     pub async fn probe_mailbox(&self, account_id: &str, address: &str) -> Res<()> {
         self.graph.probe_mailbox(account_id, address).await.map_err(|e| EngineError::Invalid(e.to_string()))
     }
 
-    /// Explicit user action: sends a test message from a mailbox.
+    /// Action explicite de l'utilisateur : envoie un message de test depuis une boîte.
     pub async fn send_mailbox_test(&self, account_id: &str, mailbox: &str, to: &str) -> Res<()> {
         self.graph.send_test(account_id, mailbox, to).await.map_err(|e| EngineError::Invalid(e.to_string()))
     }
@@ -1140,21 +1140,21 @@ impl Engine {
     pub fn disconnect_account(&self, account_id: &str) -> Res<()> {
         let in_use = self.store.list_profiles()?.iter().any(|p| matches!(&p.transport, TransportConfig::Graph { account_id: a, .. } if a == account_id) || p.copy.as_ref().is_some_and(|c| c.account_id == account_id));
         if in_use {
-            return invalid("a profile still uses this account: change or delete it first");
+            return invalid("un profil utilise encore ce compte : modifiez-le ou supprimez-le d'abord");
         }
         self.store.delete_account(account_id)?;
         let _ = self.secrets.delete(&refresh_key(account_id));
         Ok(())
     }
 
-    /// Whether the account can still obtain a token (false = reconnect needed).
+    /// Si le compte peut encore obtenir un jeton (faux = reconnexion nécessaire).
     pub async fn account_connected(&self, account_id: &str) -> bool {
         self.tokens.access_token(account_id).await.is_ok()
     }
 
-    // ---- certificate
+    // ---- certificat
 
-    /// Path and name of the authority in use (the network one when listening on the network).
+    /// Chemin et nom de l'autorité utilisée (l'autorité réseau quand on écoute sur le réseau).
     pub fn ca(&self) -> CaInfo {
         self.ca.lock().map(|c| c.clone()).unwrap_or_else(|_| self.ca_local.clone())
     }
@@ -1168,13 +1168,13 @@ impl Engine {
         (trust::is_installed(trust::Scope::CurrentUser, &ca.subject), trust::is_installed(trust::Scope::LocalMachine, &ca.subject))
     }
 
-    /// This computer's name and private address, to type into the other computers' software.
+    /// Le nom de cet ordinateur et son adresse privée, à saisir dans le logiciel des autres ordinateurs.
     pub fn network_info(&self) -> NetworkInfo {
         let (hostname, ips) = tls::lan_identity();
         NetworkInfo { hostname, addresses: ips.iter().map(|i| i.to_string()).collect() }
     }
 
-    /// Copies the certificate authority in use to `dir` as `mailbridge-ca.crt` (to install on the other computers).
+    /// Copie l'autorité de certification utilisée dans `dir` sous le nom `mailbridge-ca.crt` (à installer sur les autres ordinateurs).
     pub fn export_ca(&self, dir: &std::path::Path) -> Res<PathBuf> {
         let dest = dir.join("mailbridge-ca.crt");
         std::fs::copy(self.ca_path(), &dest).map_err(|e| EngineError::Other(e.to_string()))?;
@@ -1197,7 +1197,7 @@ mod tests {
         assert_eq!(brevo_gap(1_800, Some("delivered")), 300);
         assert_eq!(brevo_gap(7_200, Some("delivered")), 1_800);
         assert_eq!(brevo_gap(3 * 86_400, None), 10_800);
-        // Read already: only a click may follow, ask at most every 30 minutes even when young.
+        // Déjà lu : seul un clic peut suivre, demander au plus toutes les 30 minutes même quand le message est jeune.
         assert_eq!(brevo_gap(60, Some("opened")), 1_800);
         let mut last = 0;
         for age in [0, 599, 600, 3_599, 3_600, 86_399, 86_400, 300_000] {

@@ -1,6 +1,6 @@
-//! OAuth2 authorization code flow with PKCE for a **public client** (no client secret), using a loopback redirect:
-//! the app opens the system browser on the Microsoft sign-in page, listens on 127.0.0.1 for the redirect, then
-//! exchanges the code for tokens. The refresh token is kept in the secret store (Credential Manager).
+//! Flux OAuth2 « code d'autorisation » avec PKCE pour un **client public** (sans secret client), avec redirection sur la boucle locale :
+//! l'application ouvre le navigateur système sur la page de connexion Microsoft, écoute sur 127.0.0.1 la redirection, puis
+//! échange le code contre des jetons. Le jeton de renouvellement est gardé dans le coffre de secrets (Gestionnaire d'identifiants).
 
 use std::time::Duration;
 
@@ -14,16 +14,16 @@ use crate::secrets::random_token;
 
 pub const DEFAULT_AUTHORITY: &str = "https://login.microsoftonline.com";
 
-/// Delegated scopes requested for Microsoft 365 (Graph).
+/// Portées déléguées demandées pour Microsoft 365 (Graph).
 pub const M365_SCOPES: &[&str] = &["offline_access", "User.Read", "Mail.Send", "Mail.Send.Shared", "Mail.ReadWrite", "Mail.ReadWrite.Shared"];
 
 #[derive(Debug, Clone)]
 pub struct OAuthConfig {
-    /// Application (client) ID of the Entra app registration (public client).
+    /// ID d'application (client) de l'inscription d'application Entra (client public).
     pub client_id: String,
-    /// Tenant id/domain, or "organizations" / "common".
+    /// Identifiant ou domaine du locataire, ou « organizations » / « common ».
     pub tenant: String,
-    /// Overridable for tests.
+    /// Modifiable pour les tests.
     pub authority: String,
     pub scopes: Vec<String>,
 }
@@ -39,7 +39,7 @@ impl OAuthConfig {
 
 #[derive(Debug, thiserror::Error)]
 pub enum OAuthError {
-    #[error("sign-in expired or revoked: reconnect the account")]
+    #[error("connexion expirée ou révoquée : reconnectez le compte")]
     ReauthRequired,
     #[error("{0}")]
     Failed(String),
@@ -49,7 +49,7 @@ pub enum OAuthError {
 pub struct TokenSet {
     pub access_token: String,
     pub refresh_token: Option<String>,
-    /// Unix seconds.
+    /// Secondes Unix.
     pub expires_at: i64,
 }
 
@@ -74,7 +74,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// A sign-in in progress: the URL to open in the browser and the listener waiting for the redirect.
+/// Une connexion en cours : l'adresse à ouvrir dans le navigateur et l'écouteur qui attend la redirection.
 pub struct PendingAuth {
     pub auth_url: String,
     pub redirect_uri: String,
@@ -89,11 +89,11 @@ pub struct AuthCode {
     pub verifier: String,
 }
 
-/// Starts a sign-in: binds a loopback port and builds the authorization URL.
+/// Démarre une connexion : réserve un port de la boucle locale et construit l'adresse d'autorisation.
 pub async fn begin(cfg: &OAuthConfig) -> std::io::Result<PendingAuth> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    // Entra treats `http://localhost` redirects as loopback and ignores the port when matching the registration.
+    // Entra traite les redirections `http://localhost` comme de la boucle locale et ignore le port pour les comparer à l'inscription.
     let redirect_uri = format!("http://localhost:{port}/");
     let (state, verifier) = (random_token(24), random_token(32));
     let mut url = reqwest::Url::parse(&cfg.endpoint("authorize")).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
@@ -118,7 +118,7 @@ fn http_response(status: &str, body: &str) -> String {
 }
 
 impl PendingAuth {
-    /// Waits for the browser redirect (ignoring unrelated requests such as the favicon) and validates `state`.
+    /// Attend la redirection du navigateur (en ignorant les requêtes sans rapport comme le favicon) et valide `state`.
     pub async fn wait_for_code(self, timeout: Duration) -> Result<AuthCode, String> {
         let run = async {
             loop {
@@ -137,7 +137,7 @@ impl PendingAuth {
                     continue;
                 }
                 let result = if q.get("state").map(String::as_str) != Some(self.state.as_str()) {
-                    Err("state mismatch: the response does not belong to this sign-in".to_string())
+                    Err("paramètre state incorrect : la réponse n'appartient pas à cette connexion".to_string())
                 } else if let Some(err) = q.get("error") {
                     Err(format!("{err}: {}", q.get("error_description").cloned().unwrap_or_default()))
                 } else {
@@ -148,7 +148,7 @@ impl PendingAuth {
                 return result;
             }
         };
-        let code = tokio::time::timeout(timeout, run).await.map_err(|_| "sign-in timed out".to_string())??;
+        let code = tokio::time::timeout(timeout, run).await.map_err(|_| "délai de connexion dépassé".to_string())??;
         Ok(AuthCode { code, redirect_uri: self.redirect_uri, verifier: self.verifier })
     }
 }
@@ -158,13 +158,13 @@ async fn token_request(http: &reqwest::Client, cfg: &OAuthConfig, form: &[(&str,
     let status = resp.status();
     let text = resp.text().await.map_err(|e| OAuthError::Failed(e.to_string()))?;
     if status.is_success() {
-        let t: TokenResponse = serde_json::from_str(&text).map_err(|e| OAuthError::Failed(format!("unreadable token response: {e}")))?;
+        let t: TokenResponse = serde_json::from_str(&text).map_err(|e| OAuthError::Failed(format!("réponse de jeton illisible : {e}")))?;
         return Ok(TokenSet { access_token: t.access_token, refresh_token: t.refresh_token, expires_at: now + t.expires_in });
     }
     match serde_json::from_str::<TokenError>(&text) {
         Ok(e) if e.error == "invalid_grant" || e.error == "interaction_required" => Err(OAuthError::ReauthRequired),
         Ok(e) => Err(OAuthError::Failed(format!("{}: {}", e.error, e.error_description.lines().next().unwrap_or("")))),
-        Err(_) => Err(OAuthError::Failed(format!("token endpoint answered {status}"))),
+        Err(_) => Err(OAuthError::Failed(format!("le point d'accès des jetons a répondu {status}"))),
     }
 }
 
@@ -245,7 +245,7 @@ mod tests {
         let base = p.redirect_uri.clone();
         let waiter = tokio::spawn(p.wait_for_code(Duration::from_secs(5)));
         reqwest::get(format!("{base}?code=x&state=forged")).await.unwrap();
-        assert!(waiter.await.unwrap().err().unwrap().contains("state mismatch"));
+        assert!(waiter.await.unwrap().err().unwrap().contains("state incorrect"));
 
         let p = begin(&OAuthConfig::m365("c", "t")).await.unwrap();
         let state = reqwest::Url::parse(&p.auth_url).unwrap().query_pairs().find(|(k, _)| k == "state").unwrap().1.to_string();
@@ -258,7 +258,7 @@ mod tests {
     #[tokio::test]
     async fn times_out_when_the_user_never_comes_back() {
         let p = begin(&OAuthConfig::m365("c", "t")).await.unwrap();
-        assert!(p.wait_for_code(Duration::from_millis(50)).await.err().unwrap().contains("timed out"));
+        assert!(p.wait_for_code(Duration::from_millis(50)).await.err().unwrap().contains("délai de connexion dépassé"));
     }
 
     #[tokio::test]

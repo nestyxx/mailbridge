@@ -7,8 +7,8 @@ import { usePolling } from "./ui";
 type Cible = "profils" | "comptes" | "reglages";
 
 /**
- * First-launch assistant, shown while no message has been received yet: it follows what the user actually did
- * (account connected, profile created, software connected, first message) and points at the next step.
+ * Assistant de premier lancement, affiché tant qu'aucun message n'a été reçu : il suit ce que l'utilisateur a réellement fait
+ * (compte connecté, profil créé, logiciel connecté, premier message) et indique l'étape suivante.
  */
 export function Demarrage({ allerA, profils, messages }: { allerA: (s: Cible) => void; profils: Profile[]; messages: MessageRecord[] }) {
   const [comptes] = usePolling(() => appeler<AccountView[]>("list_accounts"), 5_000);

@@ -1,5 +1,5 @@
-//! Brevo delivery events: optional, only used to display a status in the history.
-//! Sending itself goes through SMTP (`smtp_out::SmtpOut::brevo`).
+//! Événements de distribution de Brevo : facultatifs, utilisés seulement pour afficher un statut dans l'historique.
+//! L'envoi lui-même passe par SMTP (`smtp_out::SmtpOut::brevo`).
 
 use serde::Deserialize;
 
@@ -16,7 +16,7 @@ struct Event {
     event: String,
 }
 
-/// Priority of an event: the most advanced / most significant status wins.
+/// Priorité d'un événement : le statut le plus avancé ou le plus significatif l'emporte.
 fn rank(event: &str) -> u8 {
     match event {
         "requests" => 1,
@@ -30,7 +30,7 @@ fn rank(event: &str) -> u8 {
     }
 }
 
-/// Human label shown in the history.
+/// Libellé lisible affiché dans l'historique.
 pub fn label(event: &str) -> &'static str {
     match event {
         "requests" => "accepted",
@@ -49,8 +49,8 @@ pub fn label(event: &str) -> &'static str {
     }
 }
 
-/// Actionable text for a failed Brevo API call. The most common cause in practice is Brevo's IP allow-list
-/// ("Authorised IPs"): the key is valid, but requests from an unknown address are refused with a 401.
+/// Texte exploitable pour un appel d'API Brevo en échec. La cause la plus fréquente en pratique est la liste d'adresses IP autorisées de Brevo
+/// (« Authorised IPs ») : la clé est valide, mais les requêtes venant d'une adresse inconnue sont refusées par un 401.
 pub fn explain_error(status: u16, body: &str) -> String {
     #[derive(Deserialize, Default)]
     struct E {
@@ -58,17 +58,17 @@ pub fn explain_error(status: u16, body: &str) -> String {
     }
     let message = serde_json::from_str::<E>(body).unwrap_or_default().message.unwrap_or_default();
     if message.contains("unrecognised IP address") {
-        let ip = message.split("IP address ").nth(1).and_then(|r| r.split_whitespace().next()).unwrap_or("this computer");
-        return format!("Brevo refuses the API key from {ip}: this address is not authorised. Add it at https://app.brevo.com/security/authorised_ips (or disable IP blocking there).");
+        let ip = message.split("IP address ").nth(1).and_then(|r| r.split_whitespace().next()).unwrap_or("cet ordinateur");
+        return format!("Brevo refuse la clé d'API depuis {ip} : cette adresse n'est pas autorisée. Ajoutez-la sur https://app.brevo.com/security/authorised_ips (ou désactivez-y le blocage par IP).");
     }
     match status {
-        401 | 403 => format!("Brevo refused the API key ({status}). Check the key in the profile. {message}").trim().to_string(),
-        429 => "Brevo rate limit reached: statuses will be refreshed later.".into(),
-        _ => format!("Brevo API answered {status}. {message}").trim().to_string(),
+        401 | 403 => format!("Brevo a refusé la clé d'API ({status}). Vérifiez la clé dans le profil. {message}").trim().to_string(),
+        429 => "La limite de requêtes de Brevo est atteinte : les statuts seront rafraîchis plus tard.".into(),
+        _ => format!("L'API de Brevo a répondu {status}. {message}").trim().to_string(),
     }
 }
 
-/// Checks an API key against the account endpoint. Returns the account e-mail on success.
+/// Vérifie une clé d'API auprès du point d'accès du compte. Renvoie l'e-mail du compte en cas de succès.
 pub async fn check_api_key(http: &reqwest::Client, api_base: &str, api_key: &str) -> Result<String, String> {
     let resp = http.get(format!("{api_base}/account")).header("api-key", api_key).header("accept", "application/json").send().await.map_err(|e| e.to_string())?;
     let status = resp.status();
@@ -80,7 +80,7 @@ pub async fn check_api_key(http: &reqwest::Client, api_base: &str, api_key: &str
     Ok(v["email"].as_str().unwrap_or("account").to_string())
 }
 
-/// Status of a message from its Brevo events, or `None` when Brevo knows nothing about it yet.
+/// Statut d'un message d'après ses événements Brevo, ou `None` quand Brevo ne sait encore rien de lui.
 pub async fn message_status(http: &reqwest::Client, api_base: &str, api_key: &str, message_id: &str) -> Result<Option<String>, String> {
     let resp = http
         .get(format!("{api_base}/smtp/statistics/events"))
@@ -154,7 +154,7 @@ mod tests {
     fn ip_allow_list_errors_are_explained() {
         let body = r#"{"code":"unauthorized","message":"We have detected you are using an unrecognised IP address 203.0.113.7. If you performed this action make sure to add the new IP address in this link: https://app.brevo.com/security/authorised_ips"}"#;
         let m = explain_error(401, body);
-        assert!(m.contains("203.0.113.7") && m.contains("authorised_ips") && m.contains("not authorised"), "{m}");
-        assert!(explain_error(429, "").contains("rate limit"));
+        assert!(m.contains("203.0.113.7") && m.contains("authorised_ips") && m.contains("n'est pas autorisée"), "{m}");
+        assert!(explain_error(429, "").contains("limite de requêtes"));
     }
 }

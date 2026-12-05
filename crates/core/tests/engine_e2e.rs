@@ -1,5 +1,5 @@
-//! End to end: local SMTP client -> engine (local server, queue, worker) -> upstream SMTP server (a second instance
-//! of our own server acting as the "provider").
+//! De bout en bout : client SMTP local -> moteur (serveur local, file, traitement d'envoi) -> serveur SMTP amont (une seconde instance
+//! de notre propre serveur jouant le rôle de « fournisseur »).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -84,7 +84,7 @@ async fn a_message_submitted_locally_reaches_the_upstream_exactly_once() {
     let local_pw = engine.local_password(&profile.id).expect("a local password is generated");
     assert_eq!(local_pw.len(), 20);
 
-    // What Sage would do: connect to the local server, authenticate with the profile's local credentials.
+    // Ce que ferait Sage : se connecter au serveur local, s'authentifier avec les identifiants locaux du profil.
     let addr = engine.listeners()[0].address.clone().expect("submission listener is up");
     let mut c = BufReader::new(TcpStream::connect(addr).await.unwrap());
     reply(&mut c).await;
@@ -98,7 +98,7 @@ async fn a_message_submitted_locally_reaches_the_upstream_exactly_once() {
     assert!(reply(&mut c).await.starts_with("250"));
 
     wait_for(|| !upstream.0.lock().unwrap().is_empty()).await;
-    tokio::time::sleep(Duration::from_millis(300)).await; // a duplicate would show up here
+    tokio::time::sleep(Duration::from_millis(300)).await; // un doublon apparaîtrait ici
     let got = upstream.0.lock().unwrap().clone();
     assert_eq!(got.len(), 1, "delivered exactly once");
     assert_eq!(got[0].recipients, ["customer@example.test"]);
@@ -143,10 +143,10 @@ async fn profile_validation_and_secret_hygiene() {
     let p = engine.save_profile(smtp_profile(25), ProfileSecrets { smtp_password: Some("topsecret".into()), ..Default::default() }).unwrap();
     assert!(engine.save_profile(smtp_profile(25), ProfileSecrets { smtp_password: Some("p".into()), ..Default::default() }).is_err(), "duplicate login");
 
-    // The database never contains the secret, only a reference.
+    // La base ne contient jamais le secret, seulement une référence.
     let json = serde_json::to_string(&engine.store.list_profiles().unwrap()).unwrap();
     assert!(!json.contains("topsecret"));
-    // Editing without retyping the password keeps it.
+    // Modifier sans ressaisir le mot de passe le conserve.
     engine.save_profile(p.clone(), ProfileSecrets::default()).unwrap();
 
     engine.delete_profile(&p.id).unwrap();
@@ -162,7 +162,7 @@ async fn graph_profiles_cannot_also_request_a_copy_and_unknown_mailboxes_are_ref
     let mut p = smtp_profile(25);
     p.copy = Some(CopyConfig { account_id: "nope".into(), mailbox: "x@example.test".into() });
     let e = engine.save_profile(p, ProfileSecrets { smtp_password: Some("p".into()), ..Default::default() }).unwrap_err();
-    assert!(e.to_string().contains("unknown Microsoft 365 account"));
+    assert!(e.to_string().contains("compte Microsoft 365 inconnu"));
 }
 
 #[test]
@@ -203,7 +203,7 @@ async fn pause_holds_delivery_and_resume_delivers_once() {
 async fn ports_are_validated_and_reported_with_their_real_number() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = EngineConfig::new(dir.path().to_path_buf(), Arc::new(MemorySecrets::default()));
-    cfg.ports = None; // the settings decide
+    cfg.ports = None; // les réglages décident
     let engine = Engine::start(cfg).await.unwrap();
     let mut s = engine.settings().unwrap();
     s.listen_587 = true;
@@ -230,7 +230,7 @@ async fn exported_configuration_has_no_secrets_and_imports_as_disabled_profiles(
     let (a, _da) = make().await;
     a.save_profile(smtp_profile(25), ProfileSecrets { smtp_password: Some("topsecret-smtp".into()), ..Default::default() }).unwrap();
     let json = a.export_config().unwrap();
-    assert!(!json.contains("topsecret-smtp") && !json.contains(&a.local_password(&a.store.list_profiles().unwrap()[0].id).unwrap()), "no secret in the export");
+    assert!(!json.contains("topsecret-smtp") && !json.contains(&a.local_password(&a.store.list_profiles().unwrap()[0].id).unwrap()), "aucun secret dans l'export");
 
     let (b, _db) = make().await;
     let report = b.import_config(&json).await.unwrap();
@@ -246,7 +246,7 @@ async fn exported_configuration_has_no_secrets_and_imports_as_disabled_profiles(
 
 #[tokio::test]
 async fn connection_test_reports_success_wrong_password_and_unreachable_servers() {
-    // The upstream accepts the login "up-user" / "up-pass" (our own server acting as a provider).
+    // L'amont accepte l'identifiant « up-user » / « up-pass » (notre propre serveur jouant le rôle de fournisseur).
     let upstream = Arc::new(Upstream::default());
     let up = smtp::start(&[ListenerSpec { addr: "127.0.0.1:0".parse().unwrap(), implicit_tls: false }], ServerOptions::default(), upstream.clone(), Arc::new(NoDiagnostics)).await;
     let up_port = up.bound[0].1.clone().unwrap().port();
@@ -266,7 +266,7 @@ async fn connection_test_reports_success_wrong_password_and_unreachable_servers(
     let bad = engine.test_transport(p.clone(), ProfileSecrets { smtp_password: Some("wrong".into()), ..Default::default() }).await;
     assert!(!bad[0].ok, "wrong password must fail: {bad:?}");
 
-    // A stored secret is used when the form leaves the password empty (editing an existing profile).
+    // Un secret stocké est utilisé quand le formulaire laisse le mot de passe vide (modification d'un profil existant).
     let saved = engine.save_profile(p.clone(), ProfileSecrets { smtp_password: Some("up-pass".into()), ..Default::default() }).unwrap();
     let again = engine.test_transport(saved, ProfileSecrets::default()).await;
     assert!(again[0].ok, "{again:?}");
@@ -277,7 +277,7 @@ async fn connection_test_reports_success_wrong_password_and_unreachable_servers(
     }
     assert!(!engine.test_transport(dead, ProfileSecrets::default()).await[0].ok, "closed port must fail");
 
-    // Brevo without a key, and an unknown Microsoft 365 account, explain themselves.
+    // Brevo sans clé, et un compte Microsoft 365 inconnu, s'expliquent d'eux-mêmes.
     let mut brevo = smtp_profile(25);
     brevo.transport = TransportConfig::Brevo { smtp_login: "login".into(), smtp_secret_ref: String::new(), api_secret_ref: None };
     let r = engine.test_transport(brevo, ProfileSecrets::default()).await;
@@ -301,7 +301,7 @@ async fn network_mode_switches_certificate_authority_and_accepts_loopback() {
     assert!(status.iter().all(|l| l.address.as_deref().is_some_and(|a| a.starts_with("0.0.0.0:"))), "bound on all interfaces: {status:?}");
     assert_eq!(engine.ca().subject, "MailBridge network CA");
     assert!(engine.ca_path().ends_with("ca-network.pem"));
-    // Still reachable from this computer.
+    // Toujours joignable depuis cet ordinateur.
     let port: u16 = status[0].address.as_ref().unwrap().rsplit(':').next().unwrap().parse().unwrap();
     let mut c = BufReader::new(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
     assert!(reply(&mut c).await.starts_with("220"));
@@ -325,7 +325,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
-/// Queues and immediately marks as sent `n` messages of the profile (the worker is paused so it never touches them).
+/// Met en file puis marque aussitôt comme envoyés `n` messages du profil (le traitement est en pause, il n'y touche donc jamais).
 fn sent_messages(engine: &Engine, profile_id: &str, n: usize) {
     for i in 0..n {
         let id = engine
@@ -365,7 +365,7 @@ async fn quota_alerts_fire_once_per_level_and_the_daily_summary_once_a_day() {
     assert!(a[0].reached, "100 %: limit reached");
     assert!(engine.quota_alerts().is_empty());
 
-    // Morning summary: not before the configured hour, once per local day, with the counts.
+    // Résumé du matin : pas avant l'heure configurée, une fois par jour local, avec les décomptes.
     assert!(engine.summary_due(7, "2026-12-01").is_none(), "before 08:00");
     let d = engine.summary_due(9, "2026-12-01").expect("due");
     assert_eq!(d.sent, 5);
@@ -387,7 +387,7 @@ async fn a_chosen_local_password_replaces_the_generated_one_and_is_validated() {
     let p = engine.save_profile(smtp_profile(1), ProfileSecrets { smtp_password: Some("x".into()), ..Default::default() }).unwrap();
     let generated = engine.local_password(&p.id).unwrap();
 
-    // Refused: unknown profile, too short, control characters, leading/trailing space.
+    // Refusés : profil inconnu, trop court, caractères de contrôle, espace au début ou à la fin.
     assert!(engine.set_local_password("nope", "long-enough-pw").is_err());
     assert!(engine.set_local_password(&p.id, "short").is_err());
     assert!(engine.set_local_password(&p.id, "bad\npassword!").is_err());
@@ -397,7 +397,7 @@ async fn a_chosen_local_password_replaces_the_generated_one_and_is_validated() {
     engine.set_local_password(&p.id, "Mot de passe commun 2026").unwrap();
     assert_eq!(engine.local_password(&p.id).unwrap(), "Mot de passe commun 2026");
 
-    // What Sage does: the chosen password authenticates, the previous one no longer does.
+    // Ce que fait Sage : le mot de passe choisi authentifie, l'ancien ne le fait plus.
     let addr = engine.listeners()[0].address.clone().expect("submission listener is up");
     async fn login(addr: &str, pw: &str) -> bool {
         let mut c = BufReader::new(TcpStream::connect(addr).await.unwrap());

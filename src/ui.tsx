@@ -3,7 +3,7 @@ import { dansTauri } from "./api";
 import { Icone } from "./icone";
 import type { CopyStatus, TransportStatus } from "./types";
 
-/** Colour of each module (menu entry, header rule): the palette of the other Arobase apps. */
+/** Couleur de chaque module (entrée du menu, filet d'en-tête) : la palette des autres applications Arobase. */
 export const ACCENTS: Record<string, string> = {
   historique: "#2563EB",
   profils: "#0D9488",
@@ -45,7 +45,7 @@ export function CopyBadge({ status }: { status: CopyStatus }) {
   return status === "not_required" ? <span className="text-slate">—</span> : <span className={`badge ${s.cls}`}>{s.label}</span>;
 }
 
-/** Delivery status reported by the provider (Brevo events), shown like in the Webgest: coloured dot and plain words. */
+/** Statut de distribution signalé par le fournisseur (événements Brevo), affiché comme dans le Webgest : point coloré et mots simples. */
 const DISTRIBUTION: Record<string, { label: string; cls: string }> = {
   accepted: { label: "Accepté", cls: "" },
   deferred: { label: "Différé", cls: "" },
@@ -71,7 +71,7 @@ export function DistributionBadge({ status }: { status: string | null }) {
   );
 }
 
-/** Sticky page header: title with a short rule in the module colour, actions on the right. */
+/** En-tête de page fixe : titre avec un court filet de la couleur du module, actions à droite. */
 export function Titre({ children, module, actions }: { children: ReactNode; module: keyof typeof ACCENTS; actions?: ReactNode }) {
   return (
     <header className="entete-page" style={{ "--accent": ACCENTS[module] } as CSSProperties}>
@@ -81,7 +81,7 @@ export function Titre({ children, module, actions }: { children: ReactNode; modu
   );
 }
 
-/** Settings-style group: heading and content, separated from the next group by a light rule. */
+/** Groupe façon réglages : titre et contenu, séparé du groupe suivant par un filet léger. */
 export function Groupe({ titre, icone, children }: { titre: string; icone?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3 border-b border-slate-100 pb-5 last:border-b-0">
@@ -106,7 +106,7 @@ export function Champ({ label, aide, children }: { label: string; aide?: string;
 
 export type Avis = { type: "ok" | "erreur"; texte: string } | null;
 
-/** Inline message (confirmation or error). */
+/** Message en ligne (confirmation ou erreur). */
 export function AvisBox({ avis }: { avis: Avis }) {
   if (!avis) return null;
   return (
@@ -116,7 +116,7 @@ export function AvisBox({ avis }: { avis: Avis }) {
   );
 }
 
-/** Copy-to-clipboard button with a short "copied" confirmation. */
+/** Bouton de copie dans le presse-papiers avec une brève confirmation « copié ». */
 export function BoutonCopier({ valeur, libelle = "Copier" }: { valeur: string; libelle?: string }) {
   const [ok, setOk] = useState(false);
   return (
@@ -136,7 +136,7 @@ export function BoutonCopier({ valeur, libelle = "Copier" }: { valeur: string; l
   );
 }
 
-/** Runs `charger` now and then every `periodeMs`; returns the latest value and a manual refresh. */
+/** Exécute `charger` tout de suite puis toutes les `periodeMs` ; renvoie la dernière valeur et un rafraîchissement manuel. */
 export function usePolling<T>(charger: () => Promise<T>, periodeMs: number, deps: unknown[] = []): [T | null, () => void] {
   const [valeur, setValeur] = useState<T | null>(null);
   const ref = useRef(charger);
@@ -157,13 +157,13 @@ export function messageErreur(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : "Erreur inconnue";
 }
 
-/** Opens a link in the system browser (the Tauri opener plugin, restricted by the capabilities file). */
+/** Ouvre un lien dans le navigateur système (greffon Tauri « opener », restreint par le fichier de capacités). */
 export function ouvrirLien(url: string): void {
   if (dansTauri()) void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(url));
   else window.open(url, "_blank", "noopener");
 }
 
-/** "il y a 3 min" style relative time for the last Sage connection. */
+/** Durée relative du type « il y a 3 min » pour la dernière connexion de Sage. */
 export function ilYA(secs: number | null): string {
   if (!secs) return "jamais";
   const d = Math.max(0, Math.floor(Date.now() / 1000) - secs);
@@ -173,7 +173,7 @@ export function ilYA(secs: number | null): string {
   return `il y a ${Math.floor(d / 86400)} j`;
 }
 
-/** Calls `fermer` when Escape is pressed (drawers, dialogs). */
+/** Appelle `fermer` quand Échap est pressé (tiroirs, boîtes de dialogue). */
 export function useEchap(actif: boolean, fermer: () => void): void {
   useEffect(() => {
     if (!actif) return;

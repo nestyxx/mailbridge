@@ -1,7 +1,7 @@
-//! Developer tool: lists the latest Brevo transactional events for a recipient, using the API key stored by MailBridge
-//! for a profile. Prints event type, message id, date and subject only.
+//! Outil de développement : liste les derniers événements transactionnels Brevo pour un destinataire, avec la clé d'API stockée par MailBridge
+//! pour un profil. N'affiche que le type d'événement, l'identifiant de message, la date et l'objet.
 //!
-//! Usage: cargo run -p mailbridge-core --example brevo_probe -- <db path> <profile name or login> <recipient email>
+//! Usage : cargo run -p mailbridge-core --example brevo_probe -- <chemin de la base> <nom ou identifiant du profil> <e-mail du destinataire>
 
 #[cfg(windows)]
 fn main() {

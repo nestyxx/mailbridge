@@ -1,8 +1,8 @@
-//! Developer tool: inspects (read-only) the Sent Items of a mailbox through the signed-in Microsoft 365 account of an
-//! existing MailBridge database. Used to compare what a real sent message looks like with the copies MailBridge makes.
-//! Prints message ids, draft state and a few MAPI properties; never message bodies.
+//! Outil de développement : inspecte (en lecture seule) les Éléments envoyés d'une boîte avec le compte Microsoft 365 connecté d'une
+//! base MailBridge existante. Sert à comparer un vrai message envoyé avec les copies que fait MailBridge.
+//! Affiche les identifiants de message, l'état de brouillon et quelques propriétés MAPI ; jamais le corps des messages.
 //!
-//! Usage: cargo run -p mailbridge-core --example graph_probe -- <db path> <mailbox> <subject substring>
+//! Usage : cargo run -p mailbridge-core --example graph_probe -- <chemin de la base> <boîte> <sous-chaîne de l'objet>
 
 #[cfg(windows)]
 fn main() {
@@ -30,7 +30,7 @@ fn main() {
         let tokens = M365Tokens::new(store, Arc::new(KeyringSecrets::new("MailBridge")));
         let token = tokens.access_token(&account.id).await.expect("token");
         if needle == "create" {
-            // Experiment: create a message in Sent Items from JSON with the MAPI flags set AT CREATION.
+            // Expérience : créer un message dans les Éléments envoyés à partir de JSON avec les indicateurs MAPI définis À LA CRÉATION.
             let flags = patch.clone().unwrap_or_else(|| "1025".into());
             use base64::Engine as _;
             let attachments: Vec<serde_json::Value> = if attach_kb > 0 {
@@ -92,7 +92,7 @@ fn main() {
             return;
         }
         if needle == "cleanup" {
-            // Deletes only what MailBridge's own tests left behind: "probe" messages and draft copies of "MailBridge test".
+            // Ne supprime que ce que les tests de MailBridge ont laissé : les messages « probe » et les copies en brouillon de « MailBridge test ».
             for m in body["value"].as_array().cloned().unwrap_or_default() {
                 let subject = m["subject"].as_str().unwrap_or("");
                 let ours = subject.starts_with("MailBridge test probe") || (subject.starts_with("MailBridge test") && m["isDraft"] == true);

@@ -1,12 +1,12 @@
-//! Minimal MIME inspection: just enough metadata for the queue and the history.
-//! The raw bytes are never modified; providers send them as received.
+//! Inspection MIME minimale : juste assez de métadonnées pour la file et l'historique.
+//! Les octets bruts ne sont jamais modifiés ; les fournisseurs les envoient tels que reçus.
 
 use mail_parser::MessageParser;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MimeInfo {
     pub subject: String,
-    /// Address of the `From:` header (display name stripped).
+    /// Adresse de l'en-tête `From:` (nom affiché retiré).
     pub from: String,
     pub message_id: String,
     pub attachments: i64,
@@ -24,7 +24,7 @@ pub fn inspect(raw: &[u8]) -> MimeInfo {
     }
 }
 
-/// Display name of a `From:` header: quoted when ASCII, RFC 2047 encoded otherwise.
+/// Nom affiché d'un en-tête `From:` : entre guillemets s'il est en ASCII, codé RFC 2047 sinon.
 fn display_name(name: &str) -> String {
     use base64::Engine as _;
     if name.is_ascii() {
@@ -34,8 +34,8 @@ fn display_name(name: &str) -> String {
     }
 }
 
-/// Rewrites the `From:` header of a raw message (and nothing else: the body, attachments and other headers are
-/// untouched). The original sender is kept in `Reply-To:` when it differs and there is none, so replies still reach it.
+/// Réécrit l'en-tête `From:` d'un message brut (et rien d'autre : corps, pièces jointes et autres en-têtes restent intacts).
+/// L'expéditeur d'origine est conservé dans `Reply-To:` s'il diffère et qu'il n'y en a pas, pour que les réponses lui parviennent.
 pub fn rewrite_from(raw: &[u8], name: Option<&str>, email: &str) -> Vec<u8> {
     let crlf = raw.windows(2).any(|w| w == b"\r\n");
     let eol: &[u8] = if crlf { b"\r\n" } else { b"\n" };
@@ -54,7 +54,7 @@ pub fn rewrite_from(raw: &[u8], name: Option<&str>, email: &str) -> Vec<u8> {
             continue;
         }
         if in_from && (line.starts_with(b" ") || line.starts_with(b"\t")) {
-            continue; // folded continuation of the From header
+            continue; // suite repliée de l'en-tête From
         }
         in_from = false;
         if lower.starts_with(b"reply-to:") {

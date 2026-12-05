@@ -1,4 +1,4 @@
-name: CI
+name: Intégration continue
 
 on:
   push:
@@ -17,9 +17,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
-      - name: Frontend typecheck and build
+      - name: Vérification des types et compilation de l'interface
         run: npm run build
-      - name: Rust tests (core)
+      - name: Tests Rust (cœur)
         run: cargo test -p mailbridge-core
-      - name: Rust lints
+      - name: Analyse Rust (clippy)
         run: cargo clippy -p mailbridge-core --all-targets -- -D warnings

@@ -1,6 +1,6 @@
 /**
- * Demo data for the browser (`npm run web`, then open `/?demo`): lets the UI be reviewed and screenshotted without
- * the Tauri shell. Everything here is fictional (example.test domains, made-up names).
+ * Données de démonstration pour le navigateur (`npm run web`, puis ouvrir `/?demo`) : permettent de relire et de photographier l'interface
+ * sans la coque Tauri. Tout est fictif (domaines example.test, noms inventés).
  */
 import type { AccountView, CaStatus, ListenerStatus, MessageRecord, Profile, Settings } from "./types";
 
@@ -60,21 +60,21 @@ const listeners: ListenerStatus[] = [
 ];
 const ca: CaStatus = { path: "C:\\Users\\demo\\AppData\\Roaming\\io.github.mailbridge.app\\tls\\ca.pem", installed_user: true, installed_machine: false };
 const diag = [
-  "2026-01-15T09:12:03Z connection from 127.0.0.1:50512 on port 587",
+  "2026-01-15T09:12:03Z connexion de 127.0.0.1:50512 sur le port 587",
   "2026-01-15T09:12:03Z EHLO client=\"SAGE-PC\" tls=false",
-  "2026-01-15T09:12:03Z STARTTLS requested",
-  "2026-01-15T09:12:03Z STARTTLS handshake ok",
+  "2026-01-15T09:12:03Z STARTTLS demandé",
+  "2026-01-15T09:12:03Z négociation STARTTLS réussie",
   "2026-01-15T09:12:03Z EHLO client=\"SAGE-PC\" tls=true",
   "2026-01-15T09:12:03Z AUTH PLAIN login=\"contact@acme.example.test\" result=ok",
   "2026-01-15T09:12:03Z MAIL FROM domain=acme.example.test size=184320",
-  "2026-01-15T09:12:04Z DATA accepted size=184320 queued_as=6",
+  "2026-01-15T09:12:04Z DATA accepté taille=184320 en_file=6",
 ];
 
 export function demoActif(): boolean {
   return typeof location !== "undefined" && new URLSearchParams(location.search).has("demo");
 }
 
-/** `/?demo=vide`: first launch (nothing configured). `/?demo=profil`: a profile exists, no message yet. */
+/** `/?demo=vide` : premier lancement (rien de configuré). `/?demo=profil` : un profil existe, pas encore de message. */
 function etape(): string | null {
   return typeof location !== "undefined" ? new URLSearchParams(location.search).get("demo") : null;
 }

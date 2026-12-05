@@ -1,10 +1,10 @@
-//! Provider abstractions. A **transport** delivers the message to its recipients (stage 1). An **archiver** drops a
-//! copy in a mailbox "Sent Items" folder without sending anything (stage 2). They are separate traits on purpose:
-//! the pipeline can retry one without ever triggering the other.
+//! Abstractions des fournisseurs. Un **transport** remet le message à ses destinataires (étape 1). Un **archiveur** dépose une
+//! copie dans le dossier « Éléments envoyés » d'une boîte sans rien envoyer (étape 2). Ce sont volontairement deux traits séparés :
+//! le traitement peut réessayer l'un sans jamais déclencher l'autre.
 
 use async_trait::async_trait;
 
-/// What a transport needs to send: the SMTP envelope and the untouched raw MIME.
+/// Ce dont un transport a besoin pour envoyer : l'enveloppe SMTP et le MIME brut, intact.
 pub struct Outgoing<'a> {
     pub mail_from: &'a str,
     pub recipients: &'a [String],
@@ -13,16 +13,16 @@ pub struct Outgoing<'a> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendOutcome {
-    /// Identifier returned by the provider, when there is one (Brevo message id, ...).
+    /// Identifiant renvoyé par le fournisseur, s'il y en a un (identifiant de message Brevo, …).
     pub provider_message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ProviderError {
-    /// Worth retrying (network, 4xx, throttling).
+    /// Vaut la peine d'être réessayé (réseau, 4xx, limitation de débit).
     #[error("{0}")]
     Temporary(String),
-    /// Retrying will not help (authentication refused, 5xx, invalid recipient, missing permission).
+    /// Réessayer ne servira à rien (authentification refusée, 5xx, destinataire invalide, autorisation manquante).
     #[error("{0}")]
     Permanent(String),
 }
@@ -38,10 +38,10 @@ pub trait Transport: Send + Sync {
     async fn send(&self, msg: &Outgoing<'_>) -> Result<SendOutcome, ProviderError>;
 }
 
-/// What an archiver needs: the raw MIME plus the real send time (the copy must keep the original date).
+/// Ce dont un archiveur a besoin : le MIME brut et l'heure d'envoi réelle (la copie doit garder la date d'origine).
 pub struct ArchiveRequest<'a> {
     pub raw: &'a [u8],
-    /// Unix seconds of the actual send.
+    /// Secondes Unix de l'envoi réel.
     pub sent_at: i64,
 }
 
@@ -50,14 +50,14 @@ pub trait Archiver: Send + Sync {
     async fn archive(&self, req: &ArchiveRequest<'_>) -> Result<(), ProviderError>;
 }
 
-/// Builds providers for a profile. The real implementation reads secrets and accounts; tests inject fakes.
+/// Construit les fournisseurs d'un profil. La vraie implémentation lit les secrets et les comptes ; les tests injectent des faux.
 pub trait Providers: Send + Sync {
     fn transport(&self, profile: &crate::model::Profile) -> Result<Box<dyn Transport>, ProviderError>;
     fn archiver(&self, copy: &crate::model::CopyConfig) -> Result<Box<dyn Archiver>, ProviderError>;
 }
 
-/// Retry delay in seconds after the `attempt`-th failure (1-based): 1 min, 5 min, 15 min, 1 h, 4 h, 12 h.
-/// `None` once the attempts are exhausted.
+/// Délai avant nouvel essai, en secondes, après le `attempt`-ième échec (à partir de 1) : 1 min, 5 min, 15 min, 1 h, 4 h, 12 h.
+/// `None` une fois les tentatives épuisées.
 pub fn backoff_seconds(attempt: i64) -> Option<i64> {
     const STEPS: [i64; 6] = [60, 300, 900, 3_600, 14_400, 43_200];
     usize::try_from(attempt - 1).ok().and_then(|i| STEPS.get(i)).copied()

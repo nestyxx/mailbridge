@@ -18,7 +18,7 @@ const LIBELLE_PROBLEME: Record<string, string> = {
   error: "Erreur du fournisseur",
 };
 
-/** Steps of a message, from its fields only: what happened, what is under way, what has not happened (yet). */
+/** Étapes d'un message, d'après ses seuls champs : ce qui s'est passé, ce qui est en cours, ce qui n'est pas (encore) arrivé. */
 export function etapes(m: MessageRecord, suiviBrevo: boolean): Etape[] {
   const statut = m.provider_status;
   const sorti = m.transport_status === "sent";
@@ -57,7 +57,7 @@ export function etapes(m: MessageRecord, suiviBrevo: boolean): Etape[] {
 
 const COULEUR: Record<Etat, string> = { ok: "var(--color-mint-700)", erreur: "var(--color-red-600, #E5484D)", attente: "var(--color-brand)", non: "var(--color-slate-200)" };
 
-/** Vertical timeline ("Parcours") of the message drawer. */
+/** Chronologie verticale (« Parcours ») du détail d'un message. */
 export function Parcours({ m, suiviBrevo }: { m: MessageRecord; suiviBrevo: boolean }) {
   const liste = etapes(m, suiviBrevo);
   return (

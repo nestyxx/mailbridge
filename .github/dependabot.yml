@@ -1,0 +1,18 @@
+# Mises à jour automatiques des dépendances. `glib` appartient à la partie Linux de Tauri (jamais compilée pour Windows) :
+# son alerte est sans effet sur l'application et ses mises à jour échouent, on l'ignore.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "glib"
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

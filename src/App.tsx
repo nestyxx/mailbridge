@@ -28,8 +28,8 @@ const THEMES: { id: PreferenceTheme; libelle: string; icone: string }[] = [
   { id: "sombre", libelle: "Thème : sombre", icone: "dark_mode" },
 ];
 
-/** Left navigation, built like the Softphone / Webgest one: light grey background, 36 px entries, coloured icon on hover and on the active entry,
- *  tinted pills, status at the bottom. Can be reduced to icons (remembered). */
+/** Navigation de gauche, construite comme celle du Softphone et du Webgest : fond gris clair, entrées de 36 px, icône colorée au survol et sur l'entrée active,
+ *  pastilles teintées, état en bas. Peut être réduite aux icônes (mémorisé). */
 function Navigation({ section, onChoisir, theme, setTheme }: { section: Section; onChoisir: (s: Section) => void; theme: PreferenceTheme; setTheme: (t: PreferenceTheme) => void }) {
   const [reduit, setReduit] = useState(() => {
     try {
@@ -43,7 +43,7 @@ function Navigation({ section, onChoisir, theme, setTheme }: { section: Section;
     try {
       localStorage.setItem(CLE_MENU, reduit ? "0" : "1");
     } catch {
-      /* storage unavailable */
+      /* stockage indisponible */
     }
   };
   const [messages] = usePolling(() => appeler<MessageRecord[]>("list_messages", { profileId: null, text: null, limit: 200 }), 5_000);

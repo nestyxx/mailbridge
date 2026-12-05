@@ -34,7 +34,7 @@ const DISTRIBS: { id: Distrib; libelle: string; test: (s: string | null) => bool
 
 const CLE_DENSITE = "mailbridge.densite";
 
-/** "a@x.fr" or "a@x.fr +2" */
+/** « a@x.fr » ou « a@x.fr +2 » */
 function destinataires(m: MessageRecord): string {
   const [premier, ...reste] = m.recipients;
   return reste.length ? `${premier} +${reste.length}` : (premier ?? "—");
@@ -75,7 +75,7 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
     try {
       localStorage.setItem(CLE_DENSITE, suivant ? "compact" : "normal");
     } catch {
-      /* storage unavailable */
+      /* stockage indisponible */
     }
   };
 
@@ -112,7 +112,7 @@ export function Historique({ allerA }: { allerA: (s: "profils" | "comptes" | "re
     setProfilId("");
   };
 
-  // Keyboard: "/" focuses the search, arrows (or j / k) walk through the list and open the detail, Esc closes it.
+  // Clavier : « / » va à la recherche, les flèches (ou j / k) parcourent la liste et ouvrent le détail, Échap le ferme.
   const clavier = useRef({ liste: visibles, choisi });
   clavier.current = { liste: visibles, choisi };
   useEffect(() => {

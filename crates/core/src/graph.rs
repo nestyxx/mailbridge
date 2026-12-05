@@ -1,12 +1,12 @@
-//! Microsoft Graph: sending raw MIME, copying a message into Sent Items, mailbox probes.
+//! Microsoft Graph : envoi de MIME brut, copie d'un message dans les Éléments envoyés, vérification des boîtes.
 //!
-//! * Sending: `POST /users/{mailbox}/sendMail` with the raw MIME (base64, `text/plain`). In MIME mode Exchange saves
-//!   the message in Sent Items by itself (the `saveToSentItems` flag only exists for the JSON form).
-//! * Copy ("send through Brevo, archive in Exchange"): a message is created in the `sentitems` folder from JSON, with
-//!   `PidTagMessageFlags` (0x0E07), the original send time and the Internet Message-ID set **at creation** (Exchange
-//!   ignores later changes of the flags, and a message created from MIME is a draft). Validated on a real tenant:
-//!   the copy has the same flags as a real sent message (see docs/exchange-copy.md). Idempotent: a message already
-//!   present (same Internet Message-ID) is never duplicated.
+//! * Envoi : `POST /users/{boîte}/sendMail` avec le MIME brut (base64, `text/plain`). En mode MIME, Exchange range tout seul
+//!   le message dans les Éléments envoyés (l'indicateur `saveToSentItems` n'existe que pour la forme JSON).
+//! * Copie (« envoyer par Brevo, archiver dans Exchange ») : un message est créé dans le dossier `sentitems` à partir de JSON, avec
+//!   `PidTagMessageFlags` (0x0E07), l'heure d'envoi d'origine et le Message-ID Internet définis **à la création** (Exchange
+//!   ignore les changements ultérieurs des indicateurs, et un message créé depuis du MIME est un brouillon). Validé sur un vrai locataire :
+//!   la copie a les mêmes indicateurs qu'un vrai message envoyé (voir docs/exchange-copy.md). Idempotent : un message déjà
+//!   présent (même Message-ID Internet) n'est jamais dupliqué.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use crate::providers::{ArchiveRequest, Archiver, Outgoing, ProviderError, SendOu
 
 pub const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 
-/// Supplies a valid delegated access token for an account (refreshing it when needed).
+/// Fournit un jeton d'accès délégué valide pour un compte (en le renouvelant au besoin).
 #[async_trait]
 pub trait TokenProvider: Send + Sync {
     async fn access_token(&self, account_id: &str) -> Result<String, ProviderError>;
@@ -42,7 +42,7 @@ struct GraphErrorInner {
     message: Option<String>,
 }
 
-/// Turns a Graph error answer into an explicit, actionable message and a retry decision.
+/// Transforme une réponse d'erreur de Graph en message explicite et exploitable, avec une décision de nouvel essai.
 pub fn explain_error(status: u16, body: &str) -> ProviderError {
     let parsed: GraphErrorBody = serde_json::from_str(body).unwrap_or_default();
     let code = parsed.error.as_ref().and_then(|e| e.code.clone()).unwrap_or_default();
@@ -51,15 +51,15 @@ pub fn explain_error(status: u16, body: &str) -> ProviderError {
     let code_l = code.to_ascii_lowercase();
     let permanent = |m: String| ProviderError::Permanent(m);
     match status {
-        401 => permanent("Microsoft 365 sign-in expired or revoked: reconnect the account in the Accounts tab".into()),
+        401 => permanent("la connexion Microsoft 365 a expiré ou a été révoquée : reconnectez le compte dans l'onglet Comptes".into()),
         403 if code_l.contains("sendas") || code_l.contains("senderdenied") => {
-            permanent(format!("Send As / Send on Behalf permission missing on this mailbox ({code}). Ask your Exchange admin to grant it to the signed-in user."))
+            permanent(format!("Autorisation « Envoyer en tant que » / « Envoyer de la part de » manquante sur cette boîte ({code}). Demandez à votre administrateur Exchange de l'accorder à l'utilisateur connecté."))
         }
-        403 => permanent(format!("Access denied ({code}). The signed-in user needs access to this mailbox (Full Access to read, Send As or Send on Behalf to send). {detail}")),
-        404 => permanent(format!("Mailbox or item not found ({code}). Check the mailbox address. {detail}")),
-        400 | 413 | 422 => permanent(format!("Microsoft 365 refused the message ({code}). {detail}")),
-        429 | 500 | 502 | 503 | 504 => ProviderError::Temporary(format!("Microsoft 365 temporarily unavailable ({status} {code})")),
-        s => ProviderError::Temporary(format!("Microsoft 365 answered {s} ({code}). {detail}")),
+        403 => permanent(format!("Accès refusé ({code}). L'utilisateur connecté doit avoir accès à cette boîte (Contrôle total pour lire, Envoyer en tant que ou Envoyer de la part de pour envoyer). {detail}")),
+        404 => permanent(format!("Boîte ou élément introuvable ({code}). Vérifiez l'adresse de la boîte. {detail}")),
+        400 | 413 | 422 => permanent(format!("Microsoft 365 a refusé le message ({code}). {detail}")),
+        429 | 500 | 502 | 503 | 504 => ProviderError::Temporary(format!("Microsoft 365 est momentanément indisponible ({status} {code})")),
+        s => ProviderError::Temporary(format!("Microsoft 365 a répondu {s} ({code}). {detail}")),
     }
 }
 
@@ -67,7 +67,7 @@ fn b64(raw: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(raw)
 }
 
-/// Percent-encodes everything except unreserved characters and `@` (valid in a path segment and in a query value).
+/// Encode en pourcentage tout sauf les caractères non réservés et `@` (valable dans un segment de chemin et dans une valeur de requête).
 fn enc(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
@@ -87,7 +87,7 @@ impl GraphClient {
 
     async fn call(&self, account_id: &str, req: reqwest::RequestBuilder) -> Result<(u16, String), ProviderError> {
         let token = self.tokens.access_token(account_id).await?;
-        let resp = req.bearer_auth(token).send().await.map_err(|e| ProviderError::Temporary(format!("network: {e}")))?;
+        let resp = req.bearer_auth(token).send().await.map_err(|e| ProviderError::Temporary(format!("réseau : {e}")))?;
         let status = resp.status().as_u16();
         let body = resp.text().await.unwrap_or_default();
         if (200..300).contains(&status) {
@@ -105,7 +105,7 @@ impl GraphClient {
         self.call(account_id, req.json(&body)).await
     }
 
-    /// Signed-in user: display name, primary address and aliases (when Graph returns them).
+    /// Utilisateur connecté : nom affiché, adresse principale et alias (quand Graph les renvoie).
     pub async fn me(&self, account_id: &str) -> Result<MeInfo, ProviderError> {
         let (_, body) = self.call(account_id, self.http.get(format!("{}/me?$select=displayName,mail,userPrincipalName,proxyAddresses", self.base))).await?;
         #[derive(Deserialize)]
@@ -117,7 +117,7 @@ impl GraphClient {
             #[serde(default)]
             proxy_addresses: Vec<String>,
         }
-        let me: Me = serde_json::from_str(&body).map_err(|e| ProviderError::Permanent(format!("unreadable /me answer: {e}")))?;
+        let me: Me = serde_json::from_str(&body).map_err(|e| ProviderError::Permanent(format!("réponse illisible de /me : {e}")))?;
         let address = me.mail.clone().unwrap_or_else(|| me.user_principal_name.clone());
         let aliases = me
             .proxy_addresses
@@ -129,12 +129,12 @@ impl GraphClient {
         Ok(MeInfo { display_name: me.display_name.unwrap_or_default(), address, user_principal_name: me.user_principal_name, aliases })
     }
 
-    /// Checks that a (delegated / shared) mailbox can be reached: reads its Sent Items folder.
+    /// Vérifie qu'une boîte (déléguée / partagée) est joignable : lit son dossier Éléments envoyés.
     pub async fn probe_mailbox(&self, account_id: &str, mailbox: &str) -> Result<(), ProviderError> {
         self.call(account_id, self.http.get(format!("{}/users/{}/mailFolders/sentitems?$select=id", self.base, enc(mailbox)))).await.map(|_| ())
     }
 
-    /// Sends a small test message from `mailbox` to `to` (explicit user action, never automatic).
+    /// Envoie un petit message de test de `mailbox` à `to` (action explicite de l'utilisateur, jamais automatique).
     pub async fn send_test(&self, account_id: &str, mailbox: &str, to: &str) -> Result<(), ProviderError> {
         let mime = format!(
             "From: {mailbox}\r\nTo: {to}\r\nSubject: MailBridge test\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThis is a test message sent by MailBridge.\r\n"
@@ -151,14 +151,14 @@ pub struct MeInfo {
     pub aliases: Vec<String>,
 }
 
-/// Prepends a header to a raw message (headers are never otherwise modified).
+/// Ajoute un en-tête au début d'un message brut (les en-têtes ne sont jamais modifiés autrement).
 pub fn prepend_header(raw: &[u8], name: &str, value: &str) -> Vec<u8> {
     let mut out = format!("{name}: {value}\r\n").into_bytes();
     out.extend_from_slice(raw);
     out
 }
 
-/// True if the header section already contains `name`.
+/// Vrai si la section d'en-têtes contient déjà `name`.
 pub fn has_header(raw: &[u8], name: &str) -> bool {
     let head_end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(raw.len());
     let head = String::from_utf8_lossy(&raw[..head_end]).to_ascii_lowercase();
@@ -171,10 +171,10 @@ pub fn has_header(raw: &[u8], name: &str) -> bool {
 pub struct GraphTransport {
     pub client: Arc<GraphClient>,
     pub account_id: String,
-    /// Mailbox the message is sent from (`/users/{mailbox}/sendMail`).
+    /// Boîte depuis laquelle le message est envoyé (`/users/{boîte}/sendMail`).
     pub mailbox: String,
     pub mode: GraphSendMode,
-    /// Signed-in user, used for the `Sender:` header in "send on behalf" mode.
+    /// Utilisateur connecté, utilisé pour l'en-tête `Sender:` en mode « de la part de ».
     pub signed_in: String,
 }
 
@@ -188,12 +188,12 @@ impl Transport for GraphTransport {
             msg.raw.to_vec()
         };
         self.client.post_mime(&self.account_id, url, &body).await?;
-        // sendMail answers 202 with no body: Graph gives no message id.
+        // sendMail répond 202 sans corps : Graph ne donne pas d'identifiant de message.
         Ok(SendOutcome { provider_message_id: None })
     }
 }
 
-// ------------------------------------------------------------------ archiver (copy to Sent Items)
+// ------------------------------------------------------------------ archiveur (copie dans les Éléments envoyés)
 
 pub struct GraphArchiver {
     pub client: Arc<GraphClient>,
@@ -216,10 +216,10 @@ struct Existing {
     is_draft: bool,
 }
 
-/// `PidTagMessageFlags` of a normal sent message as Exchange stores it: `MSGFLAG_READ | MSGFLAG_EVERREAD`.
-/// (Measured on a real sent message: 1025. The "unsent" bit, 0x8, is what makes Outlook show a draft.)
+/// `PidTagMessageFlags` d'un message envoyé normal tel que l'enregistre Exchange : `MSGFLAG_READ | MSGFLAG_EVERREAD`.
+/// (Mesuré sur un vrai message envoyé : 1025. Le bit « non envoyé », 0x8, est ce qui fait afficher un brouillon par Outlook.)
 const FLAGS_SENT: i64 = 0x401;
-/// `MSGFLAG_HASATTACH`, added when the message has attachments (a real sent message with one has 1041).
+/// `MSGFLAG_HASATTACH`, ajouté quand le message a des pièces jointes (un vrai message envoyé avec une pièce jointe vaut 1041).
 const FLAG_HASATTACH: i64 = 0x10;
 
 fn address_list(a: Option<mail_parser::AddressList<'_>>) -> Vec<serde_json::Value> {
@@ -238,15 +238,15 @@ fn address_list(a: Option<mail_parser::AddressList<'_>>) -> Vec<serde_json::Valu
     .unwrap_or_default()
 }
 
-/// Builds the Graph JSON of a message from its raw MIME, ready to be created in the Sent Items folder.
+/// Construit le JSON Graph d'un message à partir de son MIME brut, prêt à être créé dans le dossier Éléments envoyés.
 ///
-/// Why JSON and not the raw MIME: a message created from MIME in a folder always arrives as a **draft** (the "unsent"
-/// MAPI flag), and Exchange ignores later changes of `PidTagMessageFlags`. Extended properties are only honoured **at
-/// creation**, which the JSON form allows: flags, original send time and Internet Message-ID are set right there, so
-/// the copy is indistinguishable from a message sent by the mailbox itself.
+/// Pourquoi du JSON et pas le MIME brut : un message créé depuis du MIME dans un dossier arrive toujours comme un **brouillon** (indicateur
+/// MAPI « non envoyé »), et Exchange ignore les changements ultérieurs de `PidTagMessageFlags`. Les propriétés étendues ne sont prises en
+/// compte **qu'à la création**, ce que permet la forme JSON : indicateurs, heure d'envoi d'origine et Message-ID Internet y sont définis
+/// tout de suite, si bien que la copie est indiscernable d'un message envoyé par la boîte elle-même.
 pub fn mime_to_graph_message(raw: &[u8], sent_at: i64) -> Result<serde_json::Value, String> {
     use mail_parser::MessageParser;
-    let msg = MessageParser::default().parse(raw).ok_or("unreadable message")?;
+    let msg = MessageParser::default().parse(raw).ok_or("message illisible")?;
     let (content_type, content) = match (msg.body_html(0), msg.body_text(0)) {
         (Some(h), _) => ("html", h.to_string()),
         (None, Some(t)) => ("text", t.to_string()),
@@ -309,21 +309,21 @@ impl Archiver for GraphArchiver {
         let (base, mb) = (c.base.as_str(), enc(&self.mailbox));
         let message_id = mimeinfo::inspect(req.raw).message_id;
 
-        // 1. Idempotence: is this message already in Sent Items (same Internet Message-ID)?
+        // 1. Idempotence : ce message est-il déjà dans les Éléments envoyés (même Message-ID Internet) ?
         if !message_id.is_empty() {
             let filter = enc(&format!("internetMessageId eq '{}'", message_id.replace('\'', "''")));
             let (_, body) = c.call(&self.account_id, c.http.get(format!("{base}/users/{mb}/mailFolders/sentitems/messages?$filter={filter}&$select=id,isDraft&$top=5"))).await?;
             let found = serde_json::from_str::<Listing>(&body).map(|l| l.value).unwrap_or_default();
             if found.iter().any(|e| !e.is_draft) {
-                return Ok(()); // already archived (an earlier attempt succeeded but its answer was lost)
+                return Ok(()); // déjà archivé (une tentative précédente a réussi mais sa réponse s'est perdue)
             }
-            // A draft with our Message-ID can only be a copy made by an earlier version that used the MIME import: replace it.
+            // Un brouillon portant notre Message-ID ne peut être qu'une copie faite par une version antérieure qui importait du MIME : on le remplace.
             for d in found {
                 c.call(&self.account_id, c.http.delete(format!("{base}/users/{mb}/messages/{}", enc(&d.id)))).await?;
             }
         }
 
-        // 2. Create the message with its MAPI properties set at creation.
+        // 2. Créer le message avec ses propriétés MAPI définies à la création.
         let message = mime_to_graph_message(req.raw, req.sent_at).map_err(ProviderError::Permanent)?;
         c.json(&self.account_id, c.http.post(format!("{base}/users/{mb}/mailFolders/sentitems/messages")), message).await?;
         Ok(())
@@ -353,8 +353,8 @@ mod tests {
     #[test]
     fn errors_are_explicit_and_classified() {
         let e = explain_error(403, r#"{"error":{"code":"ErrorSendAsDenied","message":"x"}}"#);
-        assert!(matches!(&e, ProviderError::Permanent(m) if m.contains("Send As")));
-        assert!(matches!(explain_error(401, ""), ProviderError::Permanent(m) if m.contains("reconnect")));
+        assert!(matches!(&e, ProviderError::Permanent(m) if m.contains("Envoyer en tant que")));
+        assert!(matches!(explain_error(401, ""), ProviderError::Permanent(m) if m.contains("reconnectez")));
         assert!(explain_error(429, "").is_temporary());
         assert!(explain_error(503, "").is_temporary());
         assert!(matches!(explain_error(404, r#"{"error":{"code":"ErrorInvalidUser"}}"#), ProviderError::Permanent(_)));
@@ -398,7 +398,7 @@ mod tests {
         Mock::given(method("POST")).respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({"error": {"code": "ErrorSendAsDenied", "message": "denied"}}))).mount(&server).await;
         let t = GraphTransport { client: client(&server), account_id: "a".into(), mailbox: "x@example.test".into(), mode: GraphSendMode::SendAs, signed_in: "me@example.test".into() };
         let e = t.send(&Outgoing { mail_from: "", recipients: &[], raw: RAW }).await.unwrap_err();
-        assert!(matches!(e, ProviderError::Permanent(m) if m.contains("Send As")));
+        assert!(matches!(e, ProviderError::Permanent(m) if m.contains("Envoyer en tant que")));
     }
 
     const MIME_ATTACH: &[u8] = b"From: Billing <billing@example.test>\r\nTo: a@example.test\r\nCc: c@example.test\r\nSubject: Invoice 42\r\nMessage-ID: <inv42@example.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n--XX\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n--XX\r\nContent-Type: application/pdf; name=\"i.pdf\"\r\nContent-Disposition: attachment; filename=\"i.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8=\r\n--XX--\r\n";
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(m["ccRecipients"][0]["emailAddress"]["address"], "c@example.test");
         assert_eq!(m["attachments"][0]["name"], "i.pdf");
         assert_eq!(m["attachments"][0]["contentBytes"], "SGVsbG8=");
-        // 0x401 = read + ever read, plus 0x10 (has attachment) = 1041, the value of a real sent message with an attachment.
+        // 0x401 = lu + déjà lu, plus 0x10 (pièce jointe) = 1041, la valeur d'un vrai message envoyé avec une pièce jointe.
         assert_eq!(prop(&m, "Integer 0x0E07").as_deref(), Some("1041"));
         assert_eq!(prop(&m, "SystemTime 0x0039").as_deref(), Some("2023-11-14T22:13:20Z"));
         assert_eq!(prop(&m, "String 0x1035").as_deref(), Some("<inv42@example.test>"));
@@ -479,7 +479,7 @@ mod tests {
         Mock::given(method("POST")).respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({"error": {"code": "ErrorAccessDenied"}}))).mount(&server).await;
         let a = GraphArchiver { client: client(&server), account_id: "a".into(), mailbox: "box@example.test".into() };
         let e = a.archive(&ArchiveRequest { raw: RAW, sent_at: 0 }).await.unwrap_err();
-        assert!(matches!(e, ProviderError::Permanent(m) if m.contains("Full Access")));
+        assert!(matches!(e, ProviderError::Permanent(m) if m.contains("Contrôle total")));
     }
 
     #[tokio::test]

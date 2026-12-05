@@ -10,7 +10,7 @@ export function Comptes({ allerAuxReglages }: { allerAuxReglages: () => void }) 
   const [avis, setAvis] = useState<Avis>(null);
   const [attente, setAttente] = useState<string | null>(null);
 
-  // Poll the sign-in attempt until the browser round trip finishes.
+  // Interroger la tentative de connexion jusqu'à la fin de l'aller-retour par le navigateur.
   useEffect(() => {
     if (!attente) return;
     const t = setInterval(() => {

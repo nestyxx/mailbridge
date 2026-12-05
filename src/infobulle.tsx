@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
 /**
- * Styled tooltips for the whole app. Native `title` tooltips cannot be styled (and ignore the dark theme), so the
- * `title` of the hovered or focused element is moved to `data-infobulle` while the tooltip is shown, then put back.
- * Nothing to do in the components: keep writing `title="..."`.
+ * Infobulles stylées pour toute l'application. Les infobulles natives (`title`) ne se stylent pas (et ignorent le thème sombre) : le
+ * `title` de l'élément survolé ou ciblé est déplacé dans `data-infobulle` le temps de l'infobulle, puis remis.
+ * Rien à faire dans les composants : continuer d'écrire `title="..."`.
  */
 export function Infobulles() {
   const [tip, setTip] = useState<{ texte: string; x: number; y: number; dessous: boolean } | null>(null);
@@ -29,7 +29,7 @@ export function Infobulles() {
       const texte = el.getAttribute("title");
       if (!texte) return;
       el.setAttribute("data-infobulle", texte);
-      el.removeAttribute("title"); // hides the native tooltip
+      el.removeAttribute("title"); // cache l'infobulle native
       courant = el;
       minuteur = window.setTimeout(() => {
         const r = el.getBoundingClientRect();

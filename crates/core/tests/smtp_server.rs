@@ -1,4 +1,4 @@
-//! End-to-end tests of the local SMTP server over real loopback sockets (plain, STARTTLS and implicit TLS).
+//! Tests de bout en bout du serveur SMTP local sur de vraies sockets de la boucle locale (clair, STARTTLS et TLS implicite).
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use tokio_rustls::TlsConnector;
 #[derive(Default)]
 struct TestBackend {
     submissions: Mutex<Vec<Submission>>,
-    /// Provider limit of the test profile, in bytes (None = unlimited).
+    /// Limite du fournisseur pour le profil de test, en octets (None = illimité).
     limit: Mutex<Option<usize>>,
 }
 
@@ -84,7 +84,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     fn new(s: S) -> Self {
         Self { r: BufReader::new(s) }
     }
-    /// Reads a (possibly multi-line) reply and returns it joined.
+    /// Lit une réponse (éventuellement multiligne) et la renvoie assemblée.
     async fn reply(&mut self) -> String {
         let mut all = String::new();
         loop {
@@ -174,7 +174,7 @@ async fn starttls_then_submission() {
     let tls = tls_connector(&f.ca_pem).connect(ServerName::try_from("localhost").unwrap(), tcp).await.expect("handshake with the generated CA");
     let mut c = Client::new(tls);
     let ehlo = c.send("EHLO x").await;
-    assert!(!ehlo.contains("STARTTLS"), "STARTTLS must not be offered twice");
+    assert!(!ehlo.contains("STARTTLS"), "STARTTLS ne doit pas être proposé deux fois");
     submit_message(&mut c).await;
     assert_eq!(f.backend.submissions.lock().unwrap().len(), 1);
 }
@@ -216,18 +216,18 @@ async fn diagnostics_never_contain_passwords_or_content() {
     c.send("EHLO sage.test").await;
     submit_message(&mut c).await;
     let log = f.log.0.lock().unwrap().join("\n");
-    assert!(log.contains("EHLO") && log.contains("AUTH PLAIN") && log.contains("MAIL FROM") && log.contains("size=100"), "dialogue is journaled:\n{log}");
+    assert!(log.contains("EHLO") && log.contains("AUTH PLAIN") && log.contains("MAIL FROM") && log.contains("size=100"), "le dialogue est journalisé :\n{log}");
     for secret in ["s3cret-local-pw", "line one", "dot-stuffed", "Subject: Test"] {
         assert!(!log.contains(secret), "diagnostics leaked {secret:?}:\n{log}");
     }
-    assert!(!log.contains("document@"), "addresses are reduced to their domain");
+    assert!(!log.contains("document@"), "les adresses sont réduites à leur domaine");
 }
 
 #[tokio::test]
 async fn a_port_in_use_is_reported_without_stopping_other_listeners() {
     let f = fixture(1_000).await;
     let specs = [
-        ListenerSpec { addr: f.plain, implicit_tls: false }, // already taken by the fixture
+        ListenerSpec { addr: f.plain, implicit_tls: false }, // déjà pris par le montage de test
         ListenerSpec { addr: "127.0.0.1:0".parse().unwrap(), implicit_tls: false },
     ];
     let h = smtp::start(&specs, ServerOptions::default(), f.backend.clone(), f.log.clone()).await;
@@ -243,10 +243,10 @@ async fn a_message_above_the_provider_limit_is_refused_at_once_with_a_clear_552(
     c.reply().await;
     c.send("EHLO sage.test").await;
     assert!(c.send(&plain_auth()).await.starts_with("235"));
-    // Declared size (Sage announces it): refused before any data is sent.
+    // Taille déclarée (Sage l'annonce) : refusé avant l'envoi de toute donnée.
     let r = c.send("MAIL FROM:<document@example.test> SIZE=30000000").await;
-    assert!(r.starts_with("552") && r.contains("Brevo") && r.contains("20 MB"), "got {r}");
-    // Under the limit: accepted.
+    assert!(r.starts_with("552") && r.contains("Brevo") && r.contains("20 Mo"), "got {r}");
+    // Sous la limite : accepté.
     assert!(c.send("MAIL FROM:<document@example.test> SIZE=1000").await.starts_with("250"));
     assert!(f.backend.submissions.lock().unwrap().is_empty());
 }

@@ -1,19 +1,24 @@
-# Security policy
+# Politique de sécurité
 
-## Design
+## Conception
 
-* The SMTP server listens on `127.0.0.1` by default. An optional setting also listens on the local network: only private
-  addresses (RFC 1918, link-local) are accepted, never Internet addresses, with a separate network CA limited by name
-  constraints to the computer name and private ranges. Authentication is always mandatory; the login selects the sending profile.
-  Plain authentication is only offered over TLS or from a loopback peer.
-* Secrets (local SMTP passwords, SMTP keys, API keys, OAuth refresh tokens) are stored in Windows Credential Manager.
-  The database only holds references. Secrets are never written to logs, diagnostics or the history.
-* Logs and diagnostics never contain message content, attachments, passwords or full addresses.
-* The local CA is restricted by **name constraints** to `localhost`, `127.0.0.1` and `::1`. Its private key is a file in the
-  app data folder (`tls\ca.key.pem`): protect that folder like any user profile data.
-* Microsoft 365 sign-in uses the authorization code flow with PKCE and a loopback redirect; the `state` is verified.
-* No telemetry, no network access other than the providers you configure.
+* Le serveur SMTP écoute sur `127.0.0.1` par défaut. Un réglage facultatif l'ouvre aussi au réseau local : seules les adresses
+  privées (RFC 1918, lien local) sont acceptées, jamais celles d'Internet, avec une autorité de certification réseau distincte,
+  limitée par contraintes de nom au nom de l'ordinateur et aux plages privées. L'authentification est toujours obligatoire ;
+  l'identifiant choisit le profil d'envoi. L'authentification en clair n'est proposée que sous TLS ou depuis la boucle locale.
+* Les secrets (mots de passe SMTP locaux, clés SMTP, clés d'API, jetons de renouvellement OAuth) sont rangés dans le
+  Gestionnaire d'identifiants de Windows. La base ne contient que des références. Aucun secret n'est écrit dans les journaux,
+  les diagnostics ou l'historique.
+* Les journaux et les diagnostics ne contiennent jamais le contenu des messages, les pièces jointes, les mots de passe ni les
+  adresses complètes.
+* L'autorité de certification locale est restreinte par **contraintes de nom** à `localhost`, `127.0.0.1` et `::1`. Sa clé
+  privée est un fichier du dossier de données de l'application (`tls\ca.key.pem`) : protégez ce dossier comme le reste de votre
+  profil utilisateur.
+* La connexion à Microsoft 365 utilise le flux « code d'autorisation » avec PKCE et une redirection sur la boucle locale ; le
+  paramètre `state` est vérifié.
+* Aucune télémétrie, aucun accès réseau autre que vers les fournisseurs que vous configurez.
 
-## Reporting a vulnerability
+## Signaler une faille
 
-Please do not open a public issue. Use GitHub's private vulnerability reporting ("Security" tab of the repository) with a description and reproduction steps. Do not include real customer data.
+N'ouvrez pas de ticket public. Utilisez le signalement privé de GitHub (onglet « Security » du dépôt), avec une description et
+les étapes pour reproduire. N'y joignez aucune donnée réelle de client.

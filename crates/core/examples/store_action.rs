@@ -1,7 +1,7 @@
-//! Developer tool: triggers the "redo only the copy" or "resend" action on a message of an existing database, exactly
-//! like the buttons of the history do (the running app then processes the queue).
+//! Outil de développement : déclenche l'action « refaire seulement la copie » ou « renvoyer » sur un message d'une base existante, exactement
+//! comme les boutons de l'historique (l'application en cours d'exécution traite ensuite la file).
 //!
-//! Usage: cargo run -p mailbridge-core --example store_action -- <db path> <redo-copy|resend> <message id>
+//! Usage : cargo run -p mailbridge-core --example store_action -- <chemin de la base> <redo-copy|resend> <identifiant du message>
 
 use mailbridge_core::store::Store;
 

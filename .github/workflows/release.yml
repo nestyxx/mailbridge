@@ -1,8 +1,8 @@
-name: Build installer
+name: Compiler l'installeur
 
-# Test build of the Windows installers (NSIS .exe and .msi), run by hand from the Actions tab. These builds are NOT signed
-# for the automatic updater: the updater key stays on the machine that publishes (see docs/releasing.md), which builds,
-# signs and publishes the official release.
+# Compilation de test des installeurs Windows (.exe NSIS et .msi), lancée à la main depuis l'onglet Actions. Ces installeurs ne sont
+# PAS signés pour la mise à jour automatique : la clé de mise à jour reste sur le poste qui publie (voir docs/releasing.md), qui
+# compile, signe et publie la release officielle.
 on:
   workflow_dispatch:
 
@@ -21,11 +21,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
-      - name: Rust tests
+      - name: Tests Rust
         run: cargo test -p mailbridge-core
-      - name: Build installers (unsigned for the updater)
+      - name: Compilation des installeurs (non signés pour la mise à jour)
         run: npm run tauri build -- --config src-tauri/tauri.ci.conf.json
-      - name: Collect artifacts
+      - name: Rassembler les fichiers
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist-installers | Out-Null

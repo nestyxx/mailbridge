@@ -1,5 +1,5 @@
-//! Secret storage. Secrets (local SMTP passwords, SMTP keys, OAuth refresh tokens) never go to the database or the
-//! logs: the database only holds references (keys) into a `SecretStore`.
+//! Stockage des secrets. Les secrets (mots de passe SMTP locaux, clés SMTP, jetons de renouvellement OAuth) ne vont jamais dans la
+//! base ni dans les journaux : la base ne contient que des références (clés) vers un `SecretStore`.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -12,7 +12,7 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), String>;
 }
 
-/// In-memory store (tests, non-Windows builds).
+/// Stockage en mémoire (tests, compilations hors Windows).
 #[derive(Default)]
 pub struct MemorySecrets(Mutex<HashMap<String, String>>);
 
@@ -30,12 +30,12 @@ impl SecretStore for MemorySecrets {
     }
 }
 
-/// Marker stored in place of a secret that had to be split over several entries.
+/// Marqueur stocké à la place d'un secret qu'il a fallu découper en plusieurs entrées.
 const CHUNK_MARKER: &str = "mailbridge-chunked:";
 
-/// Wraps a store with a per-entry size limit (Windows Credential Manager refuses blobs over 2560 bytes, i.e. about
-/// 1280 characters once stored as UTF-16, which an OAuth refresh token easily exceeds). Longer secrets are split
-/// over `key#0`, `key#1`... and `key` holds a marker with the number of parts. Short secrets are stored as is.
+/// Enveloppe un stockage avec une taille maximale par entrée (le Gestionnaire d'identifiants de Windows refuse les blocs de plus de
+/// 2560 octets, soit environ 1280 caractères une fois stockés en UTF-16, ce qu'un jeton OAuth dépasse facilement). Les secrets plus
+/// longs sont découpés en `key#0`, `key#1`… et `key` contient un marqueur avec le nombre de parties. Les secrets courts sont stockés tels quels.
 pub struct ChunkedSecrets<S: SecretStore> {
     inner: S,
     max_chars: usize,
@@ -94,7 +94,7 @@ impl<S: SecretStore> SecretStore for ChunkedSecrets<S> {
 }
 
 impl<S: SecretStore> ChunkedSecrets<S> {
-    /// Drops leftover parts when a secret shrinks from `old` parts to `new` parts.
+    /// Supprime les parties restantes quand un secret passe de `old` parties à `new` parties.
     fn remove_parts_from(&self, key: &str, new: usize, old: usize) {
         for i in new..old {
             let _ = self.inner.delete(&format!("{key}#{i}"));
@@ -102,7 +102,7 @@ impl<S: SecretStore> ChunkedSecrets<S> {
     }
 }
 
-/// One Credential Manager entry per key, no splitting (used under `ChunkedSecrets`).
+/// Une entrée du Gestionnaire d'identifiants par clé, sans découpage (utilisé sous `ChunkedSecrets`).
 #[cfg(windows)]
 pub struct RawKeyring {
     service: String,
@@ -124,14 +124,14 @@ impl SecretStore for RawKeyring {
     }
 }
 
-/// Windows Credential Manager (DPAPI-protected, per user), with long secrets split over several entries.
+/// Gestionnaire d'identifiants de Windows (protégé par DPAPI, par utilisateur), avec les longs secrets découpés en plusieurs entrées.
 #[cfg(windows)]
 pub struct KeyringSecrets(ChunkedSecrets<RawKeyring>);
 
 #[cfg(windows)]
 impl KeyringSecrets {
     pub fn new(service: &str) -> Self {
-        // 1000 characters = 2000 bytes in UTF-16, under the 2560-byte limit of a Credential Manager entry.
+        // 1000 caractères = 2000 octets en UTF-16, sous la limite de 2560 octets d'une entrée du Gestionnaire d'identifiants.
         Self(ChunkedSecrets::new(RawKeyring { service: service.into() }, 1000))
     }
 }
@@ -149,14 +149,14 @@ impl SecretStore for KeyringSecrets {
     }
 }
 
-/// Random password for the local SMTP login (no ambiguous characters, easy to copy into Sage).
+/// Mot de passe aléatoire pour l'identifiant SMTP local (sans caractères ambigus, facile à copier dans Sage).
 pub fn generate_password() -> String {
     const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut rng = rand::rng();
     (0..20).map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char).collect()
 }
 
-/// Random URL-safe token (OAuth `state`, PKCE verifier...).
+/// Jeton aléatoire sûr pour les URL (`state` OAuth, vérificateur PKCE…).
 pub fn random_token(bytes: usize) -> String {
     use base64::Engine;
     let mut rng = rand::rng();
@@ -178,7 +178,7 @@ mod tests {
         assert!(s.get("k").is_none());
     }
 
-    /// Store that refuses values over a limit, like the Windows Credential Manager does.
+    /// Stockage qui refuse les valeurs au-delà d'une limite, comme le Gestionnaire d'identifiants de Windows.
     struct Limited(MemorySecrets, usize);
     impl SecretStore for Limited {
         fn get(&self, k: &str) -> Option<String> {
@@ -203,7 +203,7 @@ mod tests {
         let token: String = (0..400).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
         s.set("rt", &token).unwrap();
         assert_eq!(s.get("rt").as_deref(), Some(token.as_str()));
-        // Multi-byte characters survive the split.
+        // Les caractères multi-octets survivent au découpage.
         let accents = "é€ü".repeat(60);
         s.set("acc", &accents).unwrap();
         assert_eq!(s.get("acc").as_deref(), Some(accents.as_str()));

@@ -1,57 +1,60 @@
-# Create the Entra app registration (Microsoft 365 sign-in)
+# Créer l'inscription d'application Entra (connexion Microsoft 365)
 
-MailBridge signs in to Microsoft 365 like any desktop app: it opens your browser, you sign in, and it receives a token on
-a loopback address. For that it needs an **application (client) ID** from an app registration in Microsoft Entra ID. It
-is a *public client*: **no client secret** is created or used.
+MailBridge se connecte à Microsoft 365 comme n'importe quelle application de bureau : il ouvre votre navigateur, vous vous
+connectez, et il reçoit un jeton sur une adresse de la boucle locale. Pour cela, il lui faut un **identifiant d'application
+(client)** issu d'une inscription d'application dans Microsoft Entra ID. C'est un *client public* : **aucun secret client** n'est
+créé ni utilisé.
 
-The registration is yours (one per organisation); no client ID is shipped with the project.
+L'inscription est la vôtre (une par organisation) ; aucun identifiant client n'est fourni avec le projet.
 
-## Steps (Microsoft Entra admin center)
+## Étapes (centre d'administration Microsoft Entra)
 
-1. **Identity → Applications → App registrations → New registration.**
-   * Name: `MailBridge`.
-   * Supported account types: *Accounts in any organizational directory* (multitenant) so that the same registration works for
-     every Microsoft 365 organisation that uses the app. Single tenant also works for a purely internal use.
-   * Redirect URI: platform **Mobile and desktop applications** (public client), value `http://localhost`.
-     Entra ignores the port for loopback redirects, so the random port MailBridge picks is accepted.
-2. **Authentication → Advanced settings → Allow public client flows: Yes.**
-3. **API permissions → Add a permission → Microsoft Graph → Delegated permissions**, add:
+1. **Identité → Applications → Inscriptions d'applications → Nouvelle inscription.**
+   * Nom : `MailBridge`.
+   * Types de comptes pris en charge : *Comptes dans un annuaire organisationnel* (multilocataire), pour que la même inscription
+     serve à toute organisation Microsoft 365 qui utilise l'application. Un seul locataire convient aussi pour un usage purement interne.
+   * URI de redirection : plateforme **Applications mobiles et de bureau** (client public), valeur `http://localhost`.
+     Entra ignore le port pour les redirections sur la boucle locale : le port aléatoire choisi par MailBridge est donc accepté.
+2. **Authentification → Paramètres avancés → Autoriser les flux de clients publics : Oui.**
+3. **Autorisations d'API → Ajouter une autorisation → Microsoft Graph → Autorisations déléguées**, ajouter :
    `offline_access`, `User.Read`, `Mail.Send`, `Mail.Send.Shared`, `Mail.ReadWrite`, `Mail.ReadWrite.Shared`.
-   If your tenant restricts user consent, an administrator must **Grant admin consent**.
-4. Copy the **Application (client) ID** (and the **Directory (tenant) ID** if you prefer it over `organizations`).
-5. In MailBridge: **Settings → Microsoft 365**, paste them, **Save**, then **Accounts → Se connecter à Microsoft 365**.
+   Si votre locataire limite le consentement des utilisateurs, un administrateur doit **accorder le consentement administrateur**.
+4. Copier l'**ID d'application (client)** (et l'**ID de l'annuaire (locataire)** si vous le préférez à `organizations`).
+5. Dans MailBridge : **Réglages → Microsoft 365**, les coller, **Enregistrer**, puis **Comptes → Se connecter à Microsoft 365**.
 
-## Consent
+## Consentement
 
-* **Administrator consent.** Entra refuses user consent for new multitenant apps whose publisher is not *verified*
-  ("Need admin approval"). In your own tenant, click *API permissions → Grant admin consent* once. For another organisation, an
-  administrator opens the consent URL
-  `https://login.microsoftonline.com/<tenant>/adminconsent?client_id=<client id>` and approves.
-* To let end users consent themselves, verify the publisher (Microsoft Partner Network ID) in *Branding & properties*.
+* **Consentement administrateur.** Entra refuse le consentement des utilisateurs pour les nouvelles applications multilocataires
+  dont l'éditeur n'est pas *vérifié* (« Approbation de l'administrateur requise »). Dans votre propre locataire, cliquez une fois
+  sur *Autorisations d'API → Accorder le consentement administrateur*. Pour une autre organisation, un administrateur ouvre l'adresse
+  de consentement `https://login.microsoftonline.com/<locataire>/adminconsent?client_id=<id client>` et approuve.
+* Pour que les utilisateurs puissent consentir eux-mêmes, vérifiez l'éditeur (identifiant Microsoft Partner Network) dans
+  *Personnalisation et propriétés*.
 
-## Delegated and shared mailboxes
+## Boîtes déléguées et partagées
 
-Sign in with the user who has the rights, then **Accounts → Boîtes déléguées ou partagées → add the mailbox address**.
-MailBridge verifies it by reading its *Sent Items* folder. Typical errors:
+Connectez-vous avec l'utilisateur qui a les droits, puis **Comptes → Boîtes déléguées ou partagées → ajouter l'adresse de la boîte**.
+MailBridge la vérifie en lisant son dossier *Éléments envoyés*. Erreurs fréquentes :
 
-| Message | Meaning / fix |
+| Message | Signification / solution |
 |---|---|
-| Access denied (`ErrorAccessDenied`) | The user lacks **Full Access** (needed to read the folder and to archive a copy). |
-| Send As / Send on Behalf permission missing | Grant **Send As** or **Send on Behalf** on the mailbox to the user (Exchange admin center or `Add-RecipientPermission`). |
-| Mailbox or item not found | Wrong address, or the mailbox is not an Exchange Online mailbox. |
-| Sign-in expired or revoked | Reconnect the account (token revoked, password changed, conditional access...). |
+| Accès refusé (`ErrorAccessDenied`) | L'utilisateur n'a pas le **Contrôle total** (nécessaire pour lire le dossier et archiver une copie). |
+| Autorisation « Envoyer en tant que » ou « Envoyer de la part de » manquante | Accorder **Envoyer en tant que** ou **Envoyer de la part de** sur la boîte à l'utilisateur (centre d'administration Exchange ou `Add-RecipientPermission`). |
+| Boîte ou élément introuvable | Mauvaise adresse, ou la boîte n'est pas une boîte Exchange Online. |
+| Connexion expirée ou révoquée | Reconnecter le compte (jeton révoqué, mot de passe changé, accès conditionnel…). |
 
-Sent items of **shared mailboxes**: by default Exchange stores messages sent *as* a shared mailbox in the **sender's**
-Sent Items, not the shared mailbox's. To change this, an admin sets, per mailbox:
+Éléments envoyés des **boîtes partagées** : par défaut, Exchange range les messages envoyés *en tant que* boîte partagée dans les
+Éléments envoyés de **l'expéditeur**, pas dans ceux de la boîte partagée. Pour changer cela, un administrateur règle, pour chaque boîte :
 
 ```powershell
-Set-Mailbox shared@your-domain.example -MessageCopyForSentAsEnabled $true -MessageCopyForSendOnBehalfEnabled $true
+Set-Mailbox partagee@votre-domaine.example -MessageCopyForSentAsEnabled $true -MessageCopyForSendOnBehalfEnabled $true
 ```
 
-(Check the current Microsoft documentation and **test with a real message**: behavior depends on the tenant and on the
-send mode.)
+(Consultez la documentation Microsoft à jour et **testez avec un vrai message** : le comportement dépend du locataire et du mode
+d'envoi.)
 
-## Least privilege
+## Moindre privilège
 
-Delegated permissions only grant what the signed-in user can already do. To prevent the app from reaching other
-mailboxes than intended, rely on Exchange permissions: give the user rights only on the mailboxes MailBridge should use.
+Les autorisations déléguées n'accordent que ce que l'utilisateur connecté peut déjà faire. Pour empêcher l'application d'atteindre
+d'autres boîtes que prévu, appuyez-vous sur les droits Exchange : ne donnez à l'utilisateur de droits que sur les boîtes que
+MailBridge doit utiliser.

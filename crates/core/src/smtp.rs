@@ -1,8 +1,8 @@
-//! Local SMTP submission server.
+//! Serveur de soumission SMTP local.
 //!
-//! Accepts mail from legacy software (Sage...) on 127.0.0.1: STARTTLS on the submission port, implicit TLS on the
-//! SMTPS port. Authentication is mandatory (the login selects the sending profile). The diagnostic sink receives the
-//! protocol dialogue (EHLO, STARTTLS, AUTH, MAIL FROM, SIZE...) but NEVER message content or passwords.
+//! Accepte le courrier des logiciels anciens (Sage…) sur 127.0.0.1 : STARTTLS sur le port de soumission, TLS implicite sur le
+//! port SMTPS. L'authentification est obligatoire (l'identifiant choisit le profil d'envoi). Le puits de diagnostic reçoit le
+//! dialogue du protocole (EHLO, STARTTLS, AUTH, MAIL FROM, SIZE…) mais JAMAIS le contenu des messages ni les mots de passe.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -18,7 +18,7 @@ use tokio::task::JoinHandle;
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::TlsAcceptor;
 
-/// A message accepted from the client, ready to be queued.
+/// Un message accepté du client, prêt à être mis en file.
 #[derive(Debug, Clone)]
 pub struct Submission {
     pub login: String,
@@ -29,11 +29,11 @@ pub struct Submission {
 
 #[async_trait]
 pub trait Backend: Send + Sync {
-    /// True if the local credentials are valid.
+    /// Vrai si les identifiants locaux sont valides.
     async fn authenticate(&self, login: &str, password: &str) -> bool;
-    /// Queues the message. `Err` makes the server answer with a temporary failure (451).
+    /// Met le message en file. `Err` fait répondre au serveur un échec temporaire (451).
     async fn submit(&self, submission: Submission) -> Result<String, String>;
-    /// Largest message the profile of this login can send, with the provider's name (None = no known limit).
+    /// Plus gros message que le profil de cet identifiant peut envoyer, avec le nom du fournisseur (None = pas de limite connue).
     async fn size_limit(&self, _login: &str) -> Option<(usize, String)> {
         None
     }
@@ -48,8 +48,8 @@ impl Diagnostics for NoDiagnostics {
     fn event(&self, _line: &str) {}
 }
 
-/// Who may connect. Listening on the local network never means listening to the Internet: in `PrivateOnly` mode only
-/// loopback, private (10/8, 172.16/12, 192.168/16), link-local and unique-local peers are served.
+/// Qui peut se connecter. Écouter sur le réseau local ne veut jamais dire écouter sur Internet : en mode `PrivateOnly`, seuls les
+/// pairs de la boucle locale, privés (10/8, 172.16/12, 192.168/16), de lien local et d'adresse locale unique sont servis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PeerFilter {
     #[default]
@@ -57,7 +57,7 @@ pub enum PeerFilter {
     PrivateOnly,
 }
 
-/// True for loopback, private, link-local and unique-local addresses.
+/// Vrai pour les adresses de boucle locale, privées, de lien local et locales uniques.
 pub fn is_private_peer(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
@@ -94,12 +94,12 @@ impl Default for ServerOptions {
 #[derive(Debug, Clone, Copy)]
 pub struct ListenerSpec {
     pub addr: SocketAddr,
-    /// TLS from the first byte (port 465) instead of STARTTLS (port 587).
+    /// TLS dès le premier octet (port 465) au lieu de STARTTLS (port 587).
     pub implicit_tls: bool,
 }
 
 pub struct ServerHandle {
-    /// For each requested listener: the bound address, or the reason why it could not be bound.
+    /// Pour chaque écouteur demandé : l'adresse réservée, ou la raison pour laquelle elle n'a pas pu l'être.
     pub bound: Vec<(ListenerSpec, Result<SocketAddr, String>)>,
     tasks: Vec<JoinHandle<()>>,
 }
@@ -124,8 +124,8 @@ struct Ctx {
     diag: Arc<dyn Diagnostics>,
 }
 
-/// Binds every listener and starts accepting. A listener that cannot bind (port in use...) is reported in
-/// `ServerHandle::bound` and does not prevent the others from starting.
+/// Réserve chaque écouteur et commence à accepter. Un écouteur qui ne peut pas être réservé (port utilisé…) est signalé dans
+/// `ServerHandle::bound` et n'empêche pas les autres de démarrer.
 pub async fn start(listeners: &[ListenerSpec], opts: ServerOptions, backend: Arc<dyn Backend>, diag: Arc<dyn Diagnostics>) -> ServerHandle {
     let ctx = Arc::new(Ctx { opts, backend, diag });
     let limit = Arc::new(Semaphore::new(32));
@@ -135,7 +135,7 @@ pub async fn start(listeners: &[ListenerSpec], opts: ServerOptions, backend: Arc
         match TcpListener::bind(spec.addr).await {
             Ok(listener) => {
                 let local = listener.local_addr().unwrap_or(spec.addr);
-                ctx.diag.event(&format!("listening on {local} implicit_tls={}", spec.implicit_tls));
+                ctx.diag.event(&format!("écoute sur {local} tls_implicite={}", spec.implicit_tls));
                 bound.push((*spec, Ok(local)));
                 let (ctx, limit, implicit) = (ctx.clone(), limit.clone(), spec.implicit_tls);
                 tasks.push(tokio::spawn(async move {
@@ -146,16 +146,16 @@ pub async fn start(listeners: &[ListenerSpec], opts: ServerOptions, backend: Arc
                         tokio::spawn(async move {
                             let _permit = permit;
                             let local_port = tcp.local_addr().map(|a| a.port()).unwrap_or(0);
-                            ctx.diag.event(&format!("connection from {peer} on port {local_port}"));
+                            ctx.diag.event(&format!("connexion de {peer} sur le port {local_port}"));
                             if let Err(e) = connection(tcp, peer, implicit, &ctx).await {
-                                ctx.diag.event(&format!("connection from {peer} ended with error: {e}"));
+                                ctx.diag.event(&format!("connexion de {peer} terminée sur une erreur : {e}"));
                             }
                         });
                     }
                 }));
             }
             Err(e) => {
-                ctx.diag.event(&format!("cannot listen on {}: {e}", spec.addr));
+                ctx.diag.event(&format!("impossible d'écouter sur {} : {e}", spec.addr));
                 bound.push((*spec, Err(e.to_string())));
             }
         }
@@ -170,59 +170,59 @@ enum Outcome<S> {
 
 async fn connection(tcp: TcpStream, peer: SocketAddr, implicit: bool, ctx: &Ctx) -> io::Result<()> {
     if !ctx.opts.peer_filter.allows(peer.ip()) {
-        ctx.diag.event(&format!("connection from {} refused: not a local or private network address", peer.ip()));
+        ctx.diag.event(&format!("connexion de {} refusée : adresse ni locale ni du réseau privé", peer.ip()));
         return Ok(());
     }
     if implicit {
         let Some(cfg) = ctx.opts.tls.clone() else {
-            ctx.diag.event("implicit TLS listener but no certificate configured");
+            ctx.diag.event("écouteur TLS implicite mais aucun certificat configuré");
             return Ok(());
         };
         let tls = match TlsAcceptor::from(cfg).accept(tcp).await {
             Ok(t) => t,
             Err(e) => {
-                ctx.diag.event(&format!("TLS handshake failed from {peer}: {e}"));
+                ctx.diag.event(&format!("échec de la négociation TLS avec {peer} : {e}"));
                 return Ok(());
             }
         };
-        ctx.diag.event("TLS handshake ok (implicit)");
+        ctx.diag.event("négociation TLS réussie (implicite)");
         run(tls, peer, true, true, ctx).await?;
         return Ok(());
     }
     match run(tcp, peer, false, true, ctx).await? {
         Outcome::Done => Ok(()),
         Outcome::StartTls(tcp) => {
-            let cfg = ctx.opts.tls.clone().expect("STARTTLS only offered with a certificate");
+            let cfg = ctx.opts.tls.clone().expect("STARTTLS n'est proposé qu'avec un certificat");
             match TlsAcceptor::from(cfg).accept(tcp).await {
                 Ok(tls) => {
-                    ctx.diag.event("STARTTLS handshake ok");
+                    ctx.diag.event("négociation STARTTLS réussie");
                     run(tls, peer, true, false, ctx).await?;
                 }
-                Err(e) => ctx.diag.event(&format!("STARTTLS handshake failed from {peer}: {e}")),
+                Err(e) => ctx.diag.event(&format!("échec de la négociation STARTTLS avec {peer} : {e}")),
             }
             Ok(())
         }
     }
 }
 
-/// Reads one line (up to `limit` bytes). `Ok(None)` on EOF, error on timeout.
+/// Lit une ligne (jusqu'à `limit` octets). `Ok(None)` en fin de flux, erreur en cas de délai dépassé.
 async fn read_line<S: AsyncRead + Unpin>(r: &mut BufReader<S>, limit: u64, idle: Duration) -> io::Result<Option<Vec<u8>>> {
     let mut buf = Vec::new();
     let n = tokio::time::timeout(idle, (&mut *r).take(limit).read_until(b'\n', &mut buf))
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle timeout"))??;
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "délai d'inactivité dépassé"))??;
     if n == 0 {
         return Ok(None);
     }
     if !buf.ends_with(b"\n") {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "ligne trop longue"));
     }
     Ok(Some(buf))
 }
 
 async fn say<S: AsyncRead + AsyncWrite + Unpin>(r: &mut BufReader<S>, text: &str) -> io::Result<()> {
-    // One single write per reply (and per multi-line reply, see `say_lines`): simple clients (Sage 50) read one reply
-    // per read() call, so a reply split over several TCP segments / TLS records desynchronises them.
+    // Une seule écriture par réponse (et par réponse multiligne, voir `say_lines`) : les clients simples (Sage 50) lisent une réponse
+    // par appel read(), donc une réponse coupée sur plusieurs segments TCP / enregistrements TLS les désynchronise.
     let mut buf = Vec::with_capacity(text.len() + 2);
     buf.extend_from_slice(text.as_bytes());
     buf.extend_from_slice(b"\r\n");
@@ -231,7 +231,7 @@ async fn say<S: AsyncRead + AsyncWrite + Unpin>(r: &mut BufReader<S>, text: &str
     w.flush().await
 }
 
-/// Multi-line reply (`250-a`, `250-b`, `250 c`) sent in one write.
+/// Réponse multiligne (`250-a`, `250-b`, `250 c`) envoyée en une seule écriture.
 async fn say_lines<S: AsyncRead + AsyncWrite + Unpin>(r: &mut BufReader<S>, code: &str, lines: &[String]) -> io::Result<()> {
     let mut buf = Vec::new();
     for (i, l) in lines.iter().enumerate() {
@@ -247,7 +247,7 @@ fn trim_eol(line: &[u8]) -> &[u8] {
     l.strip_suffix(b"\r").unwrap_or(l)
 }
 
-/// Extracts `<addr>` from the text after `FROM:` / `TO:`, plus the remaining parameters.
+/// Extrait `<adresse>` du texte après `FROM:` / `TO:`, avec les paramètres restants.
 fn parse_path(rest: &str) -> Option<(String, String)> {
     let rest = rest.trim_start();
     let start = rest.find('<')?;
@@ -271,7 +271,7 @@ where
     let idle = ctx.opts.idle_timeout;
     let mut r = BufReader::new(io);
     if greet {
-        say(&mut r, &format!("220 {} ESMTP MailBridge ready", ctx.opts.hostname)).await?;
+        say(&mut r, &format!("220 {} ESMTP MailBridge pret", ctx.opts.hostname)).await?;
     }
     let auth_allowed = tls_active || peer.ip().is_loopback();
     let mut login: Option<String> = None;
@@ -292,7 +292,7 @@ where
                 if verb.eq_ignore_ascii_case("HELO") {
                     say(&mut r, &format!("250 {}", ctx.opts.hostname)).await?;
                 } else {
-                    let mut lines = vec![format!("{} greets {}", ctx.opts.hostname, rest), format!("SIZE {}", ctx.opts.max_size), "8BITMIME".into()];
+                    let mut lines = vec![format!("{} accueille {}", ctx.opts.hostname, rest), format!("SIZE {}", ctx.opts.max_size), "8BITMIME".into()];
                     if ctx.opts.tls.is_some() && !tls_active {
                         lines.push("STARTTLS".into());
                     }
@@ -305,23 +305,23 @@ where
             }
             "STARTTLS" => {
                 if tls_active {
-                    say(&mut r, "503 5.5.1 TLS already active").await?;
+                    say(&mut r, "503 5.5.1 TLS deja actif").await?;
                 } else if ctx.opts.tls.is_none() {
-                    ctx.diag.event("STARTTLS requested but no certificate configured");
-                    say(&mut r, "454 4.7.0 TLS not available").await?;
+                    ctx.diag.event("STARTTLS demandé mais aucun certificat configuré");
+                    say(&mut r, "454 4.7.0 TLS indisponible").await?;
                 } else {
-                    ctx.diag.event("STARTTLS requested");
-                    say(&mut r, "220 2.0.0 Ready to start TLS").await?;
+                    ctx.diag.event("STARTTLS demandé");
+                    say(&mut r, "220 2.0.0 Pret a demarrer TLS").await?;
                     return Ok(Outcome::StartTls(r.into_inner()));
                 }
             }
             "AUTH" => {
                 if !auth_allowed {
-                    say(&mut r, "538 5.7.11 Encryption required for authentication").await?;
+                    say(&mut r, "538 5.7.11 Chiffrement obligatoire pour l'authentification").await?;
                     continue;
                 }
                 if login.is_some() {
-                    say(&mut r, "503 5.5.1 Already authenticated").await?;
+                    say(&mut r, "503 5.5.1 Deja authentifie").await?;
                     continue;
                 }
                 let (mech, initial) = rest.split_once(' ').map(|(m, i)| (m, Some(i.trim()))).unwrap_or((rest, None));
@@ -360,8 +360,8 @@ where
                         }
                     }
                     other => {
-                        ctx.diag.event(&format!("AUTH mechanism not supported: {other}"));
-                        say(&mut r, "504 5.5.4 Unrecognized authentication type").await?;
+                        ctx.diag.event(&format!("mécanisme AUTH non pris en charge : {other}"));
+                        say(&mut r, "504 5.5.4 Type d'authentification non reconnu").await?;
                         continue;
                     }
                 };
@@ -369,47 +369,47 @@ where
                     Some((u, p)) => ctx.backend.authenticate(u, p).await,
                     None => false,
                 };
-                let shown = creds.as_ref().map(|(u, _)| u.as_str()).unwrap_or("(undecodable)");
+                let shown = creds.as_ref().map(|(u, _)| u.as_str()).unwrap_or("(illisible)");
                 ctx.diag.event(&format!("AUTH {mech} login={shown:?} result={}", if ok { "ok" } else { "failed" }));
                 if ok {
                     login = creds.map(|(u, _)| u);
-                    say(&mut r, "235 2.7.0 Authentication successful").await?;
+                    say(&mut r, "235 2.7.0 Authentification reussie").await?;
                 } else {
                     auth_failures += 1;
-                    // Small delay against brute force, even though we only listen on loopback by default.
+                    // Petit délai contre la force brute, même si l'écoute n'est ouverte que sur la boucle locale par défaut.
                     tokio::time::sleep(Duration::from_millis(300)).await;
-                    say(&mut r, "535 5.7.8 Authentication credentials invalid").await?;
+                    say(&mut r, "535 5.7.8 Identifiants d'authentification invalides").await?;
                     if auth_failures >= 3 {
-                        say(&mut r, "421 4.7.0 Too many failed attempts").await?;
+                        say(&mut r, "421 4.7.0 Trop d'echecs d'authentification").await?;
                         return Ok(Outcome::Done);
                     }
                 }
             }
             "MAIL" => {
                 let Some(login) = login.as_ref() else {
-                    ctx.diag.event("MAIL before AUTH (client does not authenticate?)");
-                    say(&mut r, "530 5.7.0 Authentication required").await?;
+                    ctx.diag.event("MAIL avant AUTH (le client ne s'authentifie pas ?)");
+                    say(&mut r, "530 5.7.0 Authentification requise").await?;
                     continue;
                 };
                 let _ = login;
                 let Some(after) = rest.to_ascii_uppercase().strip_prefix("FROM:").map(|_| rest[5..].to_string()) else {
-                    say(&mut r, "501 5.5.4 Syntax: MAIL FROM:<address>").await?;
+                    say(&mut r, "501 5.5.4 Syntaxe : MAIL FROM:<adresse>").await?;
                     continue;
                 };
                 let Some((addr, params)) = parse_path(&after) else {
-                    say(&mut r, "501 5.1.7 Bad sender address syntax").await?;
+                    say(&mut r, "501 5.1.7 Adresse d'expediteur incorrecte").await?;
                     continue;
                 };
                 let declared = params.split_whitespace().find_map(|p| p.to_ascii_uppercase().strip_prefix("SIZE=").and_then(|n| n.parse::<usize>().ok()));
                 ctx.diag.event(&format!("MAIL FROM domain={} size={}", domain_of(&addr), declared.map(|n| n.to_string()).unwrap_or_else(|| "(none)".into())));
                 if declared.is_some_and(|n| n > ctx.opts.max_size) {
-                    say(&mut r, "552 5.3.4 Message size exceeds limit").await?;
+                    say(&mut r, "552 5.3.4 Message trop gros (limite depassee)").await?;
                     continue;
                 }
                 if let (Some(n), Some((max, who))) = (declared, ctx.backend.size_limit(login).await) {
                     if n > max {
-                        ctx.diag.event(&format!("MAIL rejected: {n} bytes exceed the {who} limit"));
-                        say(&mut r, &format!("552 5.3.4 Message too large for {who} (limit {} MB)", max / 1024 / 1024)).await?;
+                        ctx.diag.event(&format!("MAIL refusé : {n} octets dépassent la limite de {who}"));
+                        say(&mut r, &format!("552 5.3.4 Message trop gros pour {who} (limite {} Mo)", max / 1024 / 1024)).await?;
                         continue;
                     }
                 }
@@ -419,11 +419,11 @@ where
             }
             "RCPT" => {
                 if mail_from.is_none() {
-                    say(&mut r, "503 5.5.1 Need MAIL first").await?;
+                    say(&mut r, "503 5.5.1 Commande MAIL attendue d'abord").await?;
                     continue;
                 }
                 let Some(after) = rest.to_ascii_uppercase().strip_prefix("TO:").map(|_| rest[3..].to_string()) else {
-                    say(&mut r, "501 5.5.4 Syntax: RCPT TO:<address>").await?;
+                    say(&mut r, "501 5.5.4 Syntaxe : RCPT TO:<adresse>").await?;
                     continue;
                 };
                 match parse_path(&after) {
@@ -431,15 +431,15 @@ where
                         rcpts.push(addr);
                         say(&mut r, "250 2.1.5 Ok").await?;
                     }
-                    _ => say(&mut r, "501 5.1.3 Bad recipient address").await?,
+                    _ => say(&mut r, "501 5.1.3 Adresse de destinataire incorrecte").await?,
                 }
             }
             "DATA" => {
                 let (Some(from), false) = (mail_from.clone(), rcpts.is_empty()) else {
-                    say(&mut r, "503 5.5.1 Need MAIL and RCPT first").await?;
+                    say(&mut r, "503 5.5.1 Commandes MAIL et RCPT attendues d'abord").await?;
                     continue;
                 };
-                say(&mut r, "354 End data with <CR><LF>.<CR><LF>").await?;
+                say(&mut r, "354 Terminez les donnees par <CR><LF>.<CR><LF>").await?;
                 let mut data = Vec::new();
                 let mut too_big = false;
                 let provider_limit = ctx.backend.size_limit(login.as_deref().unwrap_or("")).await;
@@ -451,28 +451,28 @@ where
                     }
                     let l = l.strip_prefix(b".").filter(|_| l.starts_with(b"..")).unwrap_or(&l);
                     if data.len() + l.len() > max_data {
-                        too_big = true; // keep reading until the terminator to stay in sync, but stop storing
+                        too_big = true; // continuer à lire jusqu'au terminateur pour rester synchronisé, mais arrêter de stocker
                     } else if !too_big {
                         data.extend_from_slice(l);
                     }
                 }
                 if too_big {
-                    ctx.diag.event("DATA rejected: size limit exceeded");
+                    ctx.diag.event("DATA refusé : limite de taille dépassée");
                     match provider_limit {
-                        Some((max, who)) if max <= ctx.opts.max_size => say(&mut r, &format!("552 5.3.4 Message too large for {who} (limit {} MB)", max / 1024 / 1024)).await?,
-                        _ => say(&mut r, "552 5.3.4 Message size exceeds limit").await?,
+                        Some((max, who)) if max <= ctx.opts.max_size => say(&mut r, &format!("552 5.3.4 Message trop gros pour {who} (limite {} Mo)", max / 1024 / 1024)).await?,
+                        _ => say(&mut r, "552 5.3.4 Message trop gros (limite depassee)").await?,
                     }
                 } else {
                     let size = data.len();
                     let sub = Submission { login: login.clone().unwrap_or_default(), mail_from: from, recipients: std::mem::take(&mut rcpts), data };
                     match ctx.backend.submit(sub).await {
                         Ok(id) => {
-                            ctx.diag.event(&format!("DATA accepted size={size} queued_as={id}"));
-                            say(&mut r, &format!("250 2.0.0 Ok: queued as {id}")).await?;
+                            ctx.diag.event(&format!("DATA accepté taille={size} en_file={id}"));
+                            say(&mut r, &format!("250 2.0.0 Ok : mis en file sous le numero {id}")).await?;
                         }
                         Err(e) => {
-                            ctx.diag.event(&format!("DATA refused (temporary): {e}"));
-                            say(&mut r, "451 4.3.0 Temporary failure, please retry later").await?;
+                            ctx.diag.event(&format!("DATA refusé (temporaire) : {e}"));
+                            say(&mut r, "451 4.3.0 Echec temporaire, reessayez plus tard").await?;
                         }
                     }
                 }
@@ -485,17 +485,17 @@ where
                 say(&mut r, "250 2.0.0 Ok").await?;
             }
             "NOOP" => say(&mut r, "250 2.0.0 Ok").await?,
-            "VRFY" => say(&mut r, "252 2.5.2 Cannot VRFY user").await?,
-            "HELP" => say(&mut r, "214 2.0.0 MailBridge local submission server").await?,
+            "VRFY" => say(&mut r, "252 2.5.2 VRFY non pris en charge").await?,
+            "HELP" => say(&mut r, "214 2.0.0 Serveur de soumission local MailBridge").await?,
             "QUIT" => {
-                say(&mut r, "221 2.0.0 Bye").await?;
+                say(&mut r, "221 2.0.0 Au revoir").await?;
                 return Ok(Outcome::Done);
             }
             "" => {}
             other => {
                 bad += 1;
-                ctx.diag.event(&format!("unknown command {:?}", other.chars().take(12).collect::<String>()));
-                say(&mut r, "500 5.5.2 Command not recognized").await?;
+                ctx.diag.event(&format!("commande inconnue {:?}", other.chars().take(12).collect::<String>()));
+                say(&mut r, "500 5.5.2 Commande non reconnue").await?;
                 if bad >= 10 {
                     return Ok(Outcome::Done);
                 }
@@ -520,7 +520,7 @@ mod tests {
         assert!(!PeerFilter::PrivateOnly.allows("8.8.8.8".parse().unwrap()));
     }
 
-    /// Records every write call: what reaches the socket as one write leaves as one TCP segment / TLS record.
+    /// Enregistre chaque appel d'écriture : ce qui part en une écriture sort en un segment TCP / enregistrement TLS.
     #[derive(Default)]
     struct Recorder {
         writes: Vec<Vec<u8>>,
@@ -543,8 +543,8 @@ mod tests {
         }
     }
 
-    /// Sage 50 reads one reply per read() call: a reply (even a multi-line EHLO) must leave in ONE write, otherwise
-    /// the client takes "250-SIZE ..." for the answer to its next command ("Envoi d'e-mail impossible").
+    /// Sage 50 lit une réponse par appel read() : une réponse (même un EHLO multiligne) doit partir en UNE écriture, sinon
+    /// le client prend « 250-SIZE … » pour la réponse à sa commande suivante (« Envoi d'e-mail impossible »).
     #[tokio::test]
     async fn each_reply_leaves_in_a_single_write() {
         let mut r = BufReader::new(Recorder::default());

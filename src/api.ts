@@ -1,8 +1,8 @@
 import { demoActif, demoAppel } from "./demo";
 
 /**
- * Thin wrapper over Tauri commands. Outside the Tauri shell (plain browser, `npm run web`), calls reject, except in
- * demo mode (`/?demo`) which serves fictional data so the UI can be reviewed and screenshotted.
+ * Fine enveloppe autour des commandes Tauri. Hors de la coque Tauri (navigateur simple, `npm run web`), les appels sont rejetés, sauf en
+ * mode démo (`/?demo`) qui fournit des données fictives pour relire et photographier l'interface.
  */
 export const dansTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 

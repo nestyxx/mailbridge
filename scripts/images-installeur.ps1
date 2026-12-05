@@ -1,12 +1,12 @@
-<#
+﻿<#
 .SYNOPSIS
-  Draws the Windows installer (NSIS) images from the app icon: header 150x57 and side panel 164x314.
+  Dessine les images de l'installeur Windows (NSIS) à partir de l'icône de l'application : bandeau 150x57 et panneau latéral 164x314.
 
 .DESCRIPTION
-  Writes src-tauri/nsis/header.bmp and sidebar.bmp (24-bit BMP, the format NSIS requires), referenced in
-  src-tauri/tauri.conf.json (bundle.windows.nsis). Run again if the icon or the palette changes:
+  Écrit src-tauri/nsis/header.bmp et sidebar.bmp (BMP 24 bits, format imposé par NSIS), référencés dans
+  src-tauri/tauri.conf.json (bundle.windows.nsis). À relancer si l'icône ou la charte change :
     powershell -File scripts/images-installeur.ps1
-  -Apercu <folder>: also writes PNG previews.
+  -Apercu <dossier> : écrit aussi des aperçus PNG.
 #>
 param([string]$Apercu = "")
 $ErrorActionPreference = "Stop"
@@ -28,7 +28,7 @@ function Enregistrer($b, [string]$nom) {
   if ($Apercu) { $b.Save((Join-Path $Apercu "$nom.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
 }
 
-# --- Side panel: soft coral gradient, logo, name and tagline ---
+# --- Panneau latéral : dégradé corail très clair, logo, nom et accroche ---
 $b, $g = Nouvelle-Image 164 314
 $degrade = New-Object System.Drawing.Drawing2D.LinearGradientBrush((New-Object System.Drawing.Rectangle 0, 0, 164, 314), (Couleur "#fffaf8"), (Couleur "#fde3dc"), 90)
 $g.FillRectangle($degrade, 0, 0, 164, 314)
@@ -42,11 +42,11 @@ $g.DrawString("MailBridge", $titre, $texte, (New-Object System.Drawing.Rectangle
 $g.DrawString("Vos logiciels envoient,`nMailBridge livre.", $sans, $doux, (New-Object System.Drawing.RectangleF 0, 214, 164, 44), $centre)
 $g.Dispose(); Enregistrer $b "sidebar"
 
-# --- Header: white background, logo on the right (the wizard writes the title on the left) ---
+# --- Bandeau : fond blanc, logo à droite (l'assistant écrit le titre à gauche) ---
 $b, $g = Nouvelle-Image 150 57
 $g.Clear((Couleur "#ffffff"))
 $g.DrawImage($logo, 98, 8, 41, 41)
 $g.Dispose(); Enregistrer $b "header"
 
 $logo.Dispose()
-Write-Host "Images written in $dossier (header.bmp 150x57, sidebar.bmp 164x314)."
+Write-Host "Images ecrites dans $dossier (header.bmp 150x57, sidebar.bmp 164x314)."

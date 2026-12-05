@@ -1,8 +1,8 @@
-//! CSV export of the history.
+//! Export CSV de l'historique.
 
 use crate::model::MessageRecord;
 
-/// One CSV cell. Quoted when needed; cells that a spreadsheet would interpret as a formula are neutralised.
+/// Une cellule CSV. Entre guillemets si nécessaire ; les cellules qu'un tableur interpréterait comme une formule sont neutralisées.
 fn cell(s: &str) -> String {
     let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
     if s.contains([',', '"', '\n', '\r', ';']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }

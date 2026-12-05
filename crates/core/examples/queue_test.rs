@@ -1,7 +1,7 @@
-//! Developer tool: queues a test message for a profile in an existing MailBridge database, then waits and prints the
-//! outcome. The running app (or any process running the worker) delivers it with the real credentials.
+//! Outil de développement : met en file un message de test pour un profil d'une base MailBridge existante, puis attend et affiche
+//! le résultat. L'application en cours d'exécution (ou tout processus faisant tourner le traitement d'envoi) le distribue avec les vrais identifiants.
 //!
-//! Usage: cargo run -p mailbridge-core --example queue_test -- <db path> <profile name or SMTP login> <recipient>
+//! Usage : cargo run -p mailbridge-core --example queue_test -- <chemin de la base> <nom du profil ou identifiant SMTP> <destinataire>
 
 use std::time::{Duration, Instant};
 

@@ -1,5 +1,5 @@
-//! MailBridge: thin Tauri shell over `mailbridge-core`.
-//! Every command forwards to the engine; errors are returned as plain strings for the UI.
+//! MailBridge : fine coque Tauri au-dessus de `mailbridge-core`.
+//! Chaque commande est transmise au moteur ; les erreurs sont renvoyées en simples chaînes pour l'interface.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 type Eng<'a> = State<'a, Arc<Engine>>;
 type R<T> = Result<T, String>;
 
-/// Argument added by the autostart entry: the app starts hidden in the notification area.
+/// Argument ajouté par l'entrée de démarrage automatique : l'application démarre cachée dans la zone de notification.
 const ARG_HIDDEN: &str = "--hidden";
 
 fn show_window(app: &AppHandle) {
@@ -34,7 +34,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-// ------------------------------------------------------------------------------------------------ views
+// ------------------------------------------------------------------------------------------------ vues
 
 #[derive(Serialize)]
 struct AccountView {
@@ -50,7 +50,7 @@ struct CaStatus {
     installed_machine: bool,
 }
 
-// ------------------------------------------------------------------------------------------------ commands
+// ------------------------------------------------------------------------------------------------ commandes
 
 #[tauri::command]
 fn get_settings(e: Eng) -> R<Settings> {
@@ -113,7 +113,7 @@ async fn list_accounts(e: Eng<'_>) -> R<Vec<AccountView>> {
     Ok(out)
 }
 
-/// Opens the system browser on the Microsoft sign-in page and returns the attempt id to poll.
+/// Ouvre le navigateur système sur la page de connexion Microsoft et renvoie l'identifiant de tentative à interroger.
 #[tauri::command]
 async fn connect_m365(app: AppHandle, e: Eng<'_>) -> R<String> {
     let engine: Arc<Engine> = e.inner().clone();
@@ -172,17 +172,17 @@ async fn brevo_status(e: Eng<'_>, id: i64) -> R<Option<String>> {
     e.refresh_brevo_status(id).await.map_err(err)
 }
 
-/// Saves the raw message exactly as it was received from Sage (and sent) as a .eml file in the Downloads folder.
+/// Enregistre le message brut tel qu'il a été reçu de Sage (et envoyé) dans un fichier .eml du dossier Téléchargements.
 #[tauri::command]
 fn save_eml(app: AppHandle, e: Eng, id: i64) -> R<String> {
-    let raw = e.store.raw_message(id).map_err(err)?.ok_or("The content of this message has been purged (see the retention setting).")?;
+    let raw = e.store.raw_message(id).map_err(err)?.ok_or("Le contenu de ce message a été purgé (voir le réglage de conservation).")?;
     let dir = app.path().download_dir().map_err(err)?;
     let path = dir.join(format!("mailbridge-message-{id}.eml"));
     std::fs::write(&path, raw).map_err(err)?;
     Ok(path.display().to_string())
 }
 
-/// Writes the history as CSV in the Downloads folder and returns the file path.
+/// Écrit l'historique en CSV dans le dossier Téléchargements et renvoie le chemin du fichier.
 #[tauri::command]
 fn export_csv(app: AppHandle, e: Eng, profile_id: Option<String>, text: Option<String>) -> R<String> {
     let csv = e.history_csv(profile_id.as_deref(), text.as_deref()).map_err(err)?;
@@ -197,7 +197,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// Why Brevo delivery statuses cannot be refreshed (IP not authorised, invalid key...), if applicable.
+/// Pourquoi les statuts de distribution Brevo ne peuvent pas être rafraîchis (IP non autorisée, clé invalide…), le cas échéant.
 #[tauri::command]
 fn brevo_error(e: Eng) -> Option<String> {
     e.brevo_error()
@@ -215,7 +215,7 @@ fn set_paused(app: AppHandle, e: Eng, on: bool) -> R<()> {
     Ok(())
 }
 
-/// Writes the profiles and settings (no secrets) as JSON in the Downloads folder and returns the file path.
+/// Écrit les profils et les réglages (sans secrets) en JSON dans le dossier Téléchargements et renvoie le chemin du fichier.
 #[tauri::command]
 fn export_config(app: AppHandle, e: Eng) -> R<String> {
     let json = e.export_config().map_err(err)?;
@@ -225,14 +225,14 @@ fn export_config(app: AppHandle, e: Eng) -> R<String> {
     Ok(path.display().to_string())
 }
 
-/// Imports a configuration file written by `export_config`.
+/// Importe un fichier de configuration écrit par `export_config`.
 #[tauri::command]
 async fn import_config(e: Eng<'_>, path: String) -> R<mailbridge_core::engine::ImportReport> {
     let json = std::fs::read_to_string(&path).map_err(err)?;
     e.import_config(&json).await.map_err(err)
 }
 
-/// "Test the connection" of the profile as typed in the form: authenticates to the transport and checks the archive mailbox.
+/// « Tester la connexion » du profil tel que saisi dans le formulaire : s'authentifie auprès du transport et vérifie la boîte d'archivage.
 #[tauri::command]
 async fn test_transport(e: Eng<'_>, profile: Profile, secrets: ProfileSecrets) -> R<Vec<mailbridge_core::engine::CheckResult>> {
     Ok(e.test_transport(profile, secrets).await)
@@ -243,14 +243,14 @@ fn network_info(e: Eng) -> mailbridge_core::engine::NetworkInfo {
     e.network_info()
 }
 
-/// Copies the certificate authority in use to the Downloads folder (to install on the other computers).
+/// Copie l'autorité de certification utilisée dans le dossier Téléchargements (à installer sur les autres ordinateurs).
 #[tauri::command]
 fn export_ca(app: AppHandle, e: Eng) -> R<String> {
     let dir = app.path().download_dir().map_err(err)?;
     e.export_ca(&dir).map(|p| p.display().to_string()).map_err(err)
 }
 
-/// Unix time of the last successful local login of a profile (Sage connecting), if any.
+/// Heure Unix de la dernière connexion locale réussie d'un profil (Sage qui se connecte), s'il y en a une.
 #[tauri::command]
 fn last_login(e: Eng, id: String) -> Option<i64> {
     e.last_login(&id)
@@ -288,16 +288,16 @@ async fn install_ca(e: Eng<'_>, machine: bool) -> R<()> {
     tauri::async_runtime::spawn_blocking(move || engine.install_ca(machine)).await.map_err(err)?.map_err(err)
 }
 
-// ------------------------------------------------------------------------------------------------ run
+// ------------------------------------------------------------------------------------------------ exécution
 
-/// Data folder: `MAILBRIDGE_DATA_DIR` overrides the default (isolated instance for screenshots and tests).
+/// Dossier de données : `MAILBRIDGE_DATA_DIR` remplace celui par défaut (instance isolée pour les captures et les tests).
 fn data_dir(app: &tauri::App) -> PathBuf {
     std::env::var_os("MAILBRIDGE_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| app.path().app_data_dir().expect("app data dir"))
 }
 
 #[cfg(windows)]
 fn secret_store() -> Arc<dyn mailbridge_core::secrets::SecretStore> {
-    // The isolated instance keeps its secrets in memory so it never touches the real Credential Manager entries.
+    // L'instance isolée garde ses secrets en mémoire pour ne jamais toucher aux vraies entrées du Gestionnaire d'identifiants.
     if std::env::var_os("MAILBRIDGE_DATA_DIR").is_some() {
         return Arc::new(mailbridge_core::secrets::MemorySecrets::default());
     }
@@ -309,7 +309,7 @@ fn secret_store() -> Arc<dyn mailbridge_core::secrets::SecretStore> {
     Arc::new(mailbridge_core::secrets::MemorySecrets::default())
 }
 
-/// The tray "pause" entry, kept so that it can follow the real state (the UI has its own pause button).
+/// L'entrée « pause » du menu de la zone de notification, gardée pour suivre l'état réel (l'interface a son propre bouton de pause).
 struct PauseItem(CheckMenuItem<tauri::Wry>);
 
 fn sync_pause_item(app: &AppHandle) {
@@ -318,9 +318,9 @@ fn sync_pause_item(app: &AppHandle) {
     }
 }
 
-/// The app icon with a red dot at the bottom right (something needs attention).
+/// L'icône de l'application avec une pastille rouge en bas à droite (quelque chose demande de l'attention).
 fn icon_with_dot(base: &tauri::image::Image<'_>, count: usize) -> tauri::image::Image<'static> {
-    // 3x5 bitmap digits (one bit per pixel, row by row): enough to read "1".."9" on a 16-32 px tray icon.
+    // Chiffres en bitmap 3x5 (un bit par pixel, ligne par ligne) : de quoi lire « 1 » à « 9 » sur une icône de 16 à 32 px.
     const DIGITS: [[u8; 5]; 10] = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 1, 1, 1], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
     let (w, h) = (base.width(), base.height());
     let mut px = base.rgba().to_vec();
@@ -337,7 +337,7 @@ fn icon_with_dot(base: &tauri::image::Image<'_>, count: usize) -> tauri::image::
             }
         }
     }
-    // The count inside the dot ("9" for nine or more, a bar-less "+" is unreadable at this size).
+    // Le nombre dans la pastille (« 9 » à partir de neuf ; un « + » sans barre est illisible à cette taille).
     let glyph = DIGITS[count.min(9)];
     let scale = ((r * 2.0 / 7.0).floor() as u32).max(1);
     let (gw, gh) = (3 * scale, 5 * scale);
@@ -361,9 +361,9 @@ fn icon_with_dot(base: &tauri::image::Image<'_>, count: usize) -> tauri::image::
     tauri::image::Image::new_owned(px, w, h)
 }
 
-/// Background watcher: desktop notification for each new failure (if enabled), and a tray that says what is going on:
-/// tooltip, red dot on the icon when something failed, pause entry kept in sync.
-/// Failures are announced once (the store remembers), again if the user retries and it fails again.
+/// Veille en arrière-plan : notification Windows pour chaque nouvel échec (si activée), et une zone de notification qui dit ce qui se passe :
+/// infobulle, pastille rouge sur l'icône quand quelque chose a échoué, entrée de pause tenue à jour.
+/// Les échecs sont annoncés une fois (la base s'en souvient), de nouveau si l'utilisateur réessaie et que cela échoue encore.
 fn watch_failures(app: AppHandle) {
     std::thread::spawn(move || {
         let mut shown: usize = 0;
@@ -488,7 +488,7 @@ pub fn run() {
             }
             Ok(())
         })
-        // Closing the window only hides it: the local SMTP server must keep running.
+        // Fermer la fenêtre ne fait que la cacher : le serveur SMTP local doit continuer de tourner.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -501,7 +501,7 @@ pub fn run() {
             list_messages, resend, redo_copy, brevo_status, brevo_error, last_login, save_eml, paused, set_paused, export_config, import_config, test_transport, network_info, export_ca, export_csv, diag_lines, diag_enabled, set_diag, clear_diag, ca_status, install_ca
         ])
         .run(tauri::generate_context!())
-        .expect("error while running MailBridge");
+        .expect("erreur au lancement de MailBridge");
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
-//! Tiny UTC date formatting (no chrono dependency).
+//! Mise en forme minimale des dates UTC (sans dépendance à chrono).
 
-/// `YYYY-MM-DDTHH:MM:SSZ` for unix seconds (civil-from-days algorithm by H. Hinnant).
+/// `AAAA-MM-JJThh:mm:ssZ` pour des secondes Unix (algorithme « civil-from-days » de H. Hinnant).
 pub fn iso(secs: i64) -> String {
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     let z = days + 719_468;

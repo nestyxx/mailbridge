@@ -1,4 +1,4 @@
-//! Outbound SMTP transport (generic relay, and Brevo which is a preset of it).
+//! Transport SMTP sortant (relais générique, et Brevo qui en est un préréglage).
 
 use async_trait::async_trait;
 use lettre::address::Envelope;
@@ -17,7 +17,7 @@ pub struct SmtpOut {
     pub security: SmtpSecurity,
     pub username: String,
     pub password: String,
-    /// Extract a provider message id from the final server reply (Brevo: `<id@smtp-relay...>`).
+    /// Extraire un identifiant de message du fournisseur dans la dernière réponse du serveur (Brevo : `<id@smtp-relay...>`).
     pub extract_id: bool,
 }
 
@@ -32,7 +32,7 @@ impl SmtpOut {
             SmtpSecurity::Implicit => AsyncSmtpTransport::<Tokio1Executor>::relay(&self.host),
             SmtpSecurity::None => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&self.host)),
         }
-        .map_err(|e| ProviderError::Permanent(format!("SMTP configuration: {e}")))?;
+        .map_err(|e| ProviderError::Permanent(format!("configuration SMTP : {e}")))?;
         let builder = builder.port(self.port);
         let builder = if self.username.is_empty() { builder } else { builder.credentials(Credentials::new(self.username.clone(), self.password.clone())) };
         Ok(builder.build())
@@ -40,19 +40,19 @@ impl SmtpOut {
 }
 
 impl SmtpOut {
-    /// Connects, negotiates TLS and authenticates, without sending anything.
+    /// Se connecte, négocie TLS et s'authentifie, sans rien envoyer.
     pub async fn test(&self) -> Result<(), ProviderError> {
         let transport = self.build()?;
         match transport.test_connection().await {
             Ok(true) => Ok(()),
-            Ok(false) => Err(ProviderError::Permanent("the server did not answer correctly".into())),
+            Ok(false) => Err(ProviderError::Permanent("le serveur n'a pas répondu correctement".into())),
             Err(e) if e.is_permanent() => Err(ProviderError::Permanent(e.to_string())),
             Err(e) => Err(ProviderError::Temporary(e.to_string())),
         }
     }
 }
 
-/// `<id@host>` token of a reply, if any.
+/// Jeton `<id@hôte>` d'une réponse, s'il y en a un.
 pub fn extract_message_id(reply: &str) -> Option<String> {
     let start = reply.find('<')?;
     let end = reply[start..].find('>')? + start;
@@ -63,10 +63,10 @@ pub fn extract_message_id(reply: &str) -> Option<String> {
 #[async_trait]
 impl Transport for SmtpOut {
     async fn send(&self, msg: &Outgoing<'_>) -> Result<SendOutcome, ProviderError> {
-        let parse = |a: &str| a.parse::<Address>().map_err(|e| ProviderError::Permanent(format!("invalid address {a:?}: {e}")));
+        let parse = |a: &str| a.parse::<Address>().map_err(|e| ProviderError::Permanent(format!("adresse invalide {a:?} : {e}")));
         let from = if msg.mail_from.is_empty() { None } else { Some(parse(msg.mail_from)?) };
         let to = msg.recipients.iter().map(|r| parse(r)).collect::<Result<Vec<_>, _>>()?;
-        let envelope = Envelope::new(from, to).map_err(|e| ProviderError::Permanent(format!("envelope: {e}")))?;
+        let envelope = Envelope::new(from, to).map_err(|e| ProviderError::Permanent(format!("enveloppe : {e}")))?;
         let transport = self.build()?;
         match transport.send_raw(&envelope, msg.raw).await {
             Ok(resp) => {

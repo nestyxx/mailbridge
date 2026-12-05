@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-/** User preference; "auto" follows the Windows / macOS theme. */
+/** Préférence de l'utilisateur ; « auto » suit le thème de Windows / macOS. */
 export type PreferenceTheme = "auto" | "clair" | "sombre";
 const CLE = "mailbridge.theme";
 
@@ -15,7 +15,7 @@ export function lirePreference(): PreferenceTheme {
   }
 }
 
-/** Sets data-theme="light|dark" on <html>: the CSS tokens do the rest. Called before the first render (no flash). */
+/** Pose data-theme="light|dark" sur <html> : les jetons CSS font le reste. Appelé avant le premier affichage (sans flash). */
 export function appliquer(pref: PreferenceTheme): void {
   const sombre = pref === "sombre" || (pref === "auto" && sombreSysteme());
   document.documentElement.dataset.theme = sombre ? "dark" : "light";
@@ -35,7 +35,7 @@ export function useTheme(): [PreferenceTheme, (p: PreferenceTheme) => void] {
     try {
       localStorage.setItem(CLE, p);
     } catch {
-      /* storage unavailable */
+      /* stockage indisponible */
     }
     setPref(p);
   }, []);

@@ -18,7 +18,7 @@ const NOUVEAU: Profile = {
   daily_limit: null,
 };
 
-/** Starting points offered by "Nouveau profil": each pre-fills the form, nothing is saved before the user confirms. */
+/** Points de départ proposés par « Nouveau profil » : chacun pré-remplit le formulaire, rien n'est enregistré avant la validation. */
 interface Modele {
   id: string;
   titre: string;
@@ -80,7 +80,7 @@ const STYLE_TRANSPORT = {
   smtp: { icone: "dns", couleur: "#64748B" },
 } as const;
 
-/** One-line picture of what happens to a message: software -> MailBridge -> transport -> optional Exchange copy. */
+/** Schéma en une ligne de ce qui arrive à un message : logiciel -> MailBridge -> transport -> copie Exchange facultative. */
 function Flux({ p }: { p: Profile }) {
   const t = p.transport;
   const style = STYLE_TRANSPORT[t.kind];
@@ -123,7 +123,7 @@ export function Profils() {
   const [choix, setChoix] = useState(false);
 
   const liste = profils ?? [];
-  // On arrival, open the first profile (once: closing or deleting afterwards must not force a selection).
+  // À l'arrivée, ouvrir le premier profil (une seule fois : fermer ou supprimer ensuite ne doit pas imposer de sélection).
   const dejaChoisi = useRef(false);
   useEffect(() => {
     if (!dejaChoisi.current && profils && profils.length > 0) {
@@ -490,7 +490,7 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
   });
   const [avis, setAvis] = useState<Avis>(null);
   const [testId, setTestId] = useState<number | null>(null);
-  // Live result of the test message: sent, archived, delivered, read (Brevo) without leaving the profile.
+  // Résultat en direct du message de test : envoyé, archivé, distribué, lu (Brevo) sans quitter le profil.
   const [resultat] = usePolling(
     async () => (testId === null ? null : ((await appeler<MessageRecord[]>("list_messages", { profileId: profil.id, text: null, limit: 20 })).find((m) => m.id === testId) ?? null)),
     3_000,
@@ -613,7 +613,7 @@ function AideSage({ profil, ecoutes }: { profil: Profile; ecoutes: ListenerStatu
               try {
                 localStorage.setItem("mailbridge.adresse-test", dest);
               } catch {
-                /* storage unavailable */
+                /* stockage indisponible */
               }
               void appeler<number>("test_profile", { id: profil.id, to: dest }).then(
                 (id) => {

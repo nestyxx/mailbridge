@@ -1,64 +1,79 @@
-# Changelog
+# Journal des modifications
+
+Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/), numérotation [SemVer](https://semver.org/lang/fr/), dates au format AAAA-MM-JJ.
+
+## [Non publié]
+
+### Modifié
+- Documentation, commentaires du code, messages affichés par le moteur et flux d'intégration continue passés en français.
+- README complété : utilisation, dépannage, limites connues et organisation du dépôt.
+- Les messages du serveur SMTP vus par le logiciel d'envoi (Sage 50…) sont en français.
+- Les notes de release indiquent le SHA-256 de l'installeur.
+- Dependabot : l'alerte sur `glib` (bibliothèque de la partie Linux de Tauri, inutilisée sous Windows) est ignorée.
 
 ## [0.4.2] - 2026-12-01
 
-### Added
-- "Choisir le mot de passe": the local SMTP password of a profile can be typed by hand (8 characters minimum), so that several computers sharing the same Sage configuration use the same login and password. Documented in docs/sage-setup.md.
+### Ajouté
+- « Choisir le mot de passe » : le mot de passe SMTP local d'un profil peut être saisi à la main (8 caractères minimum), pour que plusieurs ordinateurs partageant la même configuration Sage utilisent le même identifiant et le même mot de passe. Documenté dans `docs/sage-setup.md`.
 
 ## [0.4.1] - 2026-11-30
 
-### Fixed
-- Brevo statuses: the background refresh asked too often (every 2 minutes for each message, including those already read) and could hit Brevo's API rate limit, showing a red banner. Lookups now slow down with the age of a message (2 min, 5 min, 30 min, 3 h), read messages are checked at most every 30 minutes for a day, and a rate limit pauses the refresh for 15 minutes without any alarm.
+### Corrigé
+- Statuts Brevo : le rafraîchissement en arrière-plan interrogeait Brevo trop souvent (toutes les 2 minutes pour chaque message, y compris ceux déjà lus) et pouvait atteindre sa limite de requêtes, d'où un bandeau rouge. L'intervalle s'allonge désormais avec l'âge du message (2 min, 5 min, 30 min, 3 h), les messages lus ne sont vérifiés qu'une fois toutes les 30 minutes pendant un jour, et une limite atteinte met le rafraîchissement en pause 15 minutes sans alarme.
 
 ## [0.4.0] - 2026-11-30
 
-### Added
-- First-launch assistant (account, profile, software connected, first message) with live progress, and an illustrated empty state.
-- Profile templates: Sage 50, scanner or copier, ERP, Microsoft 365 mailbox, empty profile.
-- Message size limit per provider (Brevo 20 MB, Microsoft 365 35 MB): the software gets an immediate, explicit `552` instead of a late silent failure.
-- Quota alerts at 80 % and 100 % of a profile's 24-hour limit (desktop notification, once per level).
-- Optional morning summary notification of the last 24 hours.
-- History: period and distribution filters, "clear filters", message timeline ("Parcours"), compact density, keyboard shortcuts (`/`, arrows or `j`/`k`, `Esc`).
-- Test message: the result (sent, archived, delivered, read) is shown live in the profile panel; the test address is remembered.
-- Tray icon shows the number of failures to check.
-- Settings: summary options, keyboard shortcuts, "Soutenir le projet" (Ko-fi, GitHub).
-- Demo mode `?demo=vide` and `?demo=profil` to review the first-launch screens.
+### Ajouté
+- Assistant de premier lancement (compte, profil, logiciel connecté, premier message) avec progression en direct, et état vide illustré.
+- Modèles de profils : Sage 50, scanner ou copieur, ERP, boîte Microsoft 365, profil vide.
+- Limite de taille des messages selon le fournisseur (Brevo 20 Mo, Microsoft 365 35 Mo) : le logiciel reçoit tout de suite un `552` explicite au lieu d'un échec silencieux tardif.
+- Alertes de quota à 80 % et 100 % de la limite de 24 h d'un profil (notification Windows, une fois par niveau).
+- Notification facultative du résumé des dernières 24 h, le matin.
+- Historique : filtres par période et par distribution, « Effacer les filtres », chronologie d'un message (« Parcours »), affichage compact, raccourcis clavier (`/`, flèches ou `j`/`k`, `Échap`).
+- Message de test : le résultat (envoyé, archivé, distribué, lu) s'affiche en direct dans le panneau du profil ; l'adresse de test est mémorisée.
+- L'icône de la zone de notification affiche le nombre d'échecs à vérifier.
+- Réglages : options du résumé, raccourcis clavier, « Soutenir le projet » (Ko-fi, GitHub).
+- Mode démo `?demo=vide` et `?demo=profil` pour revoir les écrans de premier lancement.
 
 ## [0.3.3] - 2026-11-30
 
-### Added
-- History: "Distribution" column (Brevo events: Distribué, Lu, Lu, lien cliqué, Rebond, ...) with a coloured dot, also in the message detail.
-- Styled tooltips (dark theme included) instead of the native Windows ones.
-- Issue templates, secret scanning and private vulnerability reporting on the repository.
+### Ajouté
+- Historique : colonne « Distribution » (événements Brevo : Distribué, Lu, Lu, lien cliqué, Rebond…) avec un point coloré, aussi dans le détail d'un message.
+- Infobulles stylées (thème sombre compris) à la place des infobulles natives de Windows.
+- Modèles de tickets, analyse des secrets et signalement privé des failles sur le dépôt.
 
-### Changed
-- Opening the Profils page selects the first profile.
-- Brevo statuses keep being refreshed after an open (every 2 minutes, for 3 days), so a later click is recorded.
-- The menu entries no longer show a tooltip when the menu is expanded.
+### Modifié
+- L'ouverture de la page Profils sélectionne le premier profil.
+- Les statuts Brevo continuent d'être rafraîchis après une ouverture (toutes les 2 minutes, pendant 3 jours), pour enregistrer un clic ultérieur.
+- Les entrées du menu n'affichent plus d'infobulle quand le menu est déployé.
 
 ## [0.3.2] - 2026-11-30
 
-### Changed
-- Windows installer in the Arobase style (header and side panel with the logo, installer icon), like the other apps.
-- The installer stops a running MailBridge before updating or uninstalling, and refreshes the icons afterwards.
+### Modifié
+- Installeur Windows aux couleurs d'Arobase (bandeau et panneau latéral avec le logo, icône de l'installeur), comme les autres applications.
+- L'installeur arrête MailBridge s'il tourne avant une mise à jour ou une désinstallation, puis rafraîchit les icônes.
 
 ## [0.3.1] - 2026-11-30
 
-### Fixed
-- Sage 50 failed with "Envoi d'e-mail impossible" (`250-AUTH PLAIN LOGIN`, `250-SIZE ...` shown as the error): clients that read one reply per read() got only part of the multi-line EHLO reply. Every reply, multi-line ones included, now leaves in a single write.
+### Corrigé
+- Sage 50 échouait avec « Envoi d'e-mail impossible » (`250-AUTH PLAIN LOGIN`, `250-SIZE …` affichés comme erreur) : les clients qui lisent une réponse par lecture ne recevaient qu'une partie de la réponse multiligne à EHLO. Chaque réponse, multiligne comprise, part désormais en une seule écriture.
 
 ## [0.3.0] - 2026-11-30
 
-### Added
-- "Tester la connexion" button in the profile editor (authenticates to the provider and checks the archive mailbox, sends nothing).
-- Optional listening on the local network (private addresses only), with a network certificate authority bound to the computer name and addresses, exportable.
-- Per-profile limit of messages per 24 hours (excess messages wait and leave automatically).
-- Per-profile systematic hidden copy (Bcc).
-- Windows code signing of the executables and installer (Azure Artifact Signing).
+### Ajouté
+- Bouton « Tester la connexion » dans l'éditeur de profil (s'authentifie auprès du fournisseur et vérifie la boîte d'archivage, n'envoie rien).
+- Écoute facultative sur le réseau local (adresses privées uniquement), avec une autorité de certification réseau liée au nom et aux adresses de l'ordinateur, exportable.
+- Limite de messages par 24 h pour chaque profil (les messages en trop attendent et partent seuls).
+- Copie cachée systématique (Cci) pour chaque profil.
+- Signature du code des exécutables et de l'installeur (Azure Artifact Signing).
 
-### Changed
-- Automatic updates now come only from the GitHub releases of the repository.
-- The repository is public; MIT licence; README with screenshots.
+### Modifié
+- Les mises à jour automatiques viennent uniquement des releases GitHub du dépôt.
+- Le dépôt est public ; licence MIT ; README avec captures.
 
-### Fixed
-- React warning (missing key) in the profile setup panel.
+### Corrigé
+- Avertissement React (clé manquante) dans le panneau de configuration du profil.
+
+## [0.2.0] - 2026-11-30
+
+Première version publiée : serveur SMTP local (587 STARTTLS, 465 TLS), profils d'envoi, envoi par Microsoft 365 (Graph), Brevo ou SMTP, copie dans les Éléments envoyés d'Exchange en étape distincte, historique avec renvoi et refaire la copie, pause, forcer l'expéditeur, export de la configuration, diagnostic SMTP, thèmes clair et sombre.

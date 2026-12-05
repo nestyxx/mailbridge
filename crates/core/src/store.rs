@@ -1,8 +1,8 @@
-//! SQLite persistence: profiles, accounts, message queue and history.
+//! Persistance SQLite : profils, comptes, file des messages et historique.
 //!
-//! Idempotence rule (the point of the two-stage design): the transport stage and the copy stage have separate
-//! statuses and separate claim queries. `claim_copy` only picks messages whose transport is already `sent`, and no
-//! copy-stage method ever touches `transport_status`, so a copy failure can never cause a re-send.
+//! Règle d'idempotence (le but de la conception en deux étapes) : l'étape de transport et l'étape de copie ont des statuts distincts
+//! et des requêtes de prise en charge distinctes. `claim_copy` ne choisit que des messages dont le transport est déjà `sent`, et aucune
+//! méthode de l'étape de copie ne touche à `transport_status` : un échec de copie ne peut donc jamais provoquer un nouvel envoi.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -13,9 +13,9 @@ use crate::model::*;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("database: {0}")]
+    #[error("base de données : {0}")]
     Db(#[from] rusqlite::Error),
-    #[error("invalid data: {0}")]
+    #[error("données invalides : {0}")]
     Invalid(String),
     #[error("not found")]
     NotFound,
@@ -93,7 +93,7 @@ impl Store {
             conn.execute_batch("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
         }
         if version < 3 {
-            // `notified`: the user has been told (desktop notification) about this failure.
+            // `notified` : l'utilisateur a été prévenu (notification Windows) de cet échec.
             conn.execute_batch("ALTER TABLE messages ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;")?;
         }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -104,7 +104,7 @@ impl Store {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    // ------------------------------------------------------------------ profiles
+    // ------------------------------------------------------------------ profils
 
     pub fn upsert_profile(&self, p: &Profile) -> Result<()> {
         let data = serde_json::to_string(p).map_err(|e| StoreError::Invalid(e.to_string()))?;
@@ -141,7 +141,7 @@ impl Store {
         Ok(())
     }
 
-    // ------------------------------------------------------------------ accounts
+    // ------------------------------------------------------------------ comptes
 
     pub fn upsert_account(&self, a: &Account) -> Result<()> {
         let data = serde_json::to_string(&a.data).map_err(|e| StoreError::Invalid(e.to_string()))?;
@@ -179,7 +179,7 @@ impl Store {
         Ok(())
     }
 
-    // ------------------------------------------------------------------ settings
+    // ------------------------------------------------------------------ réglages
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn().query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
@@ -256,7 +256,7 @@ impl Store {
         Ok(raw.flatten())
     }
 
-    /// History, newest first. `profile_id` and `text` (subject / recipient / sender substring) are optional filters.
+    /// Historique, du plus récent au plus ancien. `profile_id` et `text` (sous-chaîne de l'objet / du destinataire / de l'expéditeur) sont des filtres facultatifs.
     pub fn list_messages(&self, profile_id: Option<&str>, text: Option<&str>, limit: i64) -> Result<Vec<MessageRecord>> {
         let like = text.filter(|t| !t.is_empty()).map(|t| format!("%{}%", t.replace('%', "\\%").replace('_', "\\_")));
         let sql = format!(
@@ -271,9 +271,9 @@ impl Store {
         Ok(rows)
     }
 
-    // ---- stage 1: transport
+    // ---- étape 1 : transport
 
-    /// Atomically takes the oldest due `queued` message and marks it `sending`.
+    /// Prend de façon atomique le plus ancien message `queued` arrivé à échéance et le marque `sending`.
     pub fn claim_transport(&self, now: i64) -> Result<Option<MessageRecord>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -290,7 +290,7 @@ impl Store {
         }))
     }
 
-    /// Delivery times (unix seconds, ascending) of the messages a profile delivered since `since`.
+    /// Heures de distribution (secondes Unix, croissantes) des messages qu'un profil a distribués depuis `since`.
     pub fn sent_times_since(&self, profile_id: &str, since: i64) -> Result<Vec<i64>> {
         let conn = self.conn();
         let mut stmt = conn.prepare("SELECT sent_at FROM messages WHERE profile_id = ?1 AND transport_status = 'sent' AND sent_at >= ?2 ORDER BY sent_at")?;
@@ -298,7 +298,7 @@ impl Store {
         Ok(rows)
     }
 
-    /// Puts a claimed message back in the queue until `until` **without counting an attempt** (the delivery was not tried).
+    /// Remet un message pris en charge dans la file jusqu'à `until` **sans compter de tentative** (la distribution n'a pas été essayée).
     pub fn defer_transport(&self, id: i64, until: i64, reason: &str) -> Result<()> {
         self.conn().execute(
             "UPDATE messages SET transport_status = 'queued', transport_attempts = MAX(transport_attempts - 1, 0), transport_next_at = ?2, transport_error = ?3 WHERE id = ?1",
@@ -317,7 +317,7 @@ impl Store {
         Ok(())
     }
 
-    /// Records a transport failure. `retry_at = Some(t)` re-queues for time `t`; `None` marks it definitively failed.
+    /// Enregistre un échec de transport. `retry_at = Some(t)` remet en file pour l'instant `t` ; `None` le marque définitivement en échec.
     pub fn transport_failed(&self, id: i64, error: &str, retry_at: Option<i64>) -> Result<()> {
         match retry_at {
             Some(t) => self.conn().execute(
@@ -329,9 +329,9 @@ impl Store {
         Ok(())
     }
 
-    // ---- stage 2: copy to Sent Items (never touches the transport columns)
+    // ---- étape 2 : copie dans les Éléments envoyés (ne touche jamais aux colonnes du transport)
 
-    /// Atomically takes a due message whose transport is `sent` and whose copy is `pending`.
+    /// Prend de façon atomique un message à échéance dont le transport est `sent` et dont la copie est `pending`.
     pub fn claim_copy(&self, now: i64) -> Result<Option<MessageRecord>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -363,10 +363,10 @@ impl Store {
         Ok(())
     }
 
-    // ---- manual actions
+    // ---- actions manuelles
 
-    /// "Resend to recipient": only for a failed message. A message already `sent` is never re-sent silently:
-    /// pass `force = true` for the explicit user action on a delivered message.
+    /// « Renvoyer au destinataire » : seulement pour un message en échec. Un message déjà `sent` n'est jamais renvoyé en silence :
+    /// passer `force = true` pour l'action explicite de l'utilisateur sur un message distribué.
     pub fn resend_transport(&self, id: i64, now: i64, force: bool) -> Result<()> {
         let n = self.conn().execute(
             "UPDATE messages SET transport_status = 'queued', transport_attempts = 0, transport_error = NULL, transport_next_at = ?2,
@@ -377,7 +377,7 @@ impl Store {
         if n == 0 { Err(StoreError::NotFound) } else { Ok(()) }
     }
 
-    /// "Redo only the copy": requires a sent message with a configured copy; never touches the transport.
+    /// « Refaire seulement la copie » : exige un message envoyé avec une copie configurée ; ne touche jamais au transport.
     pub fn redo_copy(&self, id: i64, now: i64) -> Result<()> {
         let n = self.conn().execute(
             "UPDATE messages SET copy_status = 'pending', copy_attempts = 0, copy_error = NULL, copy_next_at = ?2, copied_at = NULL, notified = 0
@@ -387,8 +387,8 @@ impl Store {
         if n == 0 { Err(StoreError::NotFound) } else { Ok(()) }
     }
 
-    /// Messages that failed (delivery given up, or copy given up after a successful delivery) and about which the user
-    /// has not been notified yet. They are marked as notified.
+    /// Messages en échec (distribution abandonnée, ou copie abandonnée après une distribution réussie) dont l'utilisateur n'a pas encore
+    /// été prévenu. Ils sont marqués comme notifiés.
     pub fn take_unnotified_failures(&self) -> Result<Vec<MessageRecord>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -405,7 +405,7 @@ impl Store {
         Ok(rows)
     }
 
-    /// Messages delivered since `since` (unix seconds) that carry a provider message id: candidates for status lookups.
+    /// Messages distribués depuis `since` (secondes Unix) qui portent un identifiant de message du fournisseur : candidats à une recherche de statut.
     pub fn list_sent_since(&self, since: i64) -> Result<Vec<MessageRecord>> {
         let sql = format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE transport_status = 'sent' AND provider_message_id IS NOT NULL AND sent_at >= ?1 ORDER BY id DESC LIMIT 500");
         let conn = self.conn();
@@ -419,8 +419,8 @@ impl Store {
         Ok(())
     }
 
-    /// Crash recovery at startup: anything left `sending` / `copying` goes back to the queue.
-    /// A message interrupted mid-send may be sent twice in the worst case (at-least-once), which is the safe side.
+    /// Reprise après plantage au démarrage : tout ce qui est resté `sending` / `copying` retourne dans la file.
+    /// Un message interrompu en cours d'envoi peut, au pire, être envoyé deux fois (au moins une fois), ce qui est le côté sûr.
     pub fn recover_interrupted(&self) -> Result<()> {
         let conn = self.conn();
         conn.execute("UPDATE messages SET transport_status = 'queued' WHERE transport_status = 'sending'", [])?;
@@ -428,7 +428,7 @@ impl Store {
         Ok(())
     }
 
-    /// Drops the raw MIME of messages older than `before` (history keeps the metadata).
+    /// Supprime le MIME brut des messages plus anciens que `before` (l'historique garde les métadonnées).
     pub fn purge_raw(&self, before: i64) -> Result<usize> {
         Ok(self.conn().execute(
             "UPDATE messages SET raw = NULL WHERE raw IS NOT NULL AND received_at < ?1
@@ -478,7 +478,7 @@ mod tests {
         s.upsert_profile(&profile("Contact@Example.Test")).unwrap();
         assert!(s.profile_by_login("contact@example.test").unwrap().is_some());
         assert_eq!(s.list_profiles().unwrap().len(), 1);
-        // A second profile with the same login (different case) must be rejected.
+        // Un second profil avec le même identifiant (casse différente) doit être refusé.
         let mut dup = profile("contact@example.test");
         dup.id = "other".into();
         assert!(s.upsert_profile(&dup).is_err());
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(m.copy_status, CopyStatus::Failed);
         assert!(s.claim_transport(i64::MAX).unwrap().is_none(), "nothing may be re-sent");
 
-        // Redo only the copy.
+        // Refaire seulement la copie.
         s.redo_copy(id, 600).unwrap();
         let m = s.get_message(id).unwrap().unwrap();
         assert_eq!((m.transport_status, m.copy_status), (TransportStatus::Sent, CopyStatus::Pending));
@@ -619,7 +619,7 @@ mod tests {
         assert_eq!(s.list_messages(Some("p-b"), None, 10).unwrap().len(), 1);
         assert_eq!(s.list_messages(None, Some("invoice"), 10).unwrap().len(), 1);
         assert_eq!(s.list_messages(None, Some("rcpt@"), 10).unwrap().len(), 2);
-        // Only finished messages lose their raw MIME.
+        // Seuls les messages terminés perdent leur MIME brut.
         assert_eq!(s.purge_raw(1000).unwrap(), 0);
         let m = s.claim_transport(100).unwrap().unwrap();
         s.transport_succeeded(m.id, None, 101).unwrap();

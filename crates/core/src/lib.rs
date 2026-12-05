@@ -1,5 +1,5 @@
-//! MailBridge core: local SMTP server, send queue (SQLite), providers.
-//! Free of any UI or Tauri dependency so it can be tested on its own.
+//! Cœur de MailBridge : serveur SMTP local, file d'envoi (SQLite), fournisseurs.
+//! Sans aucune dépendance à l'interface ni à Tauri, pour pouvoir être testé seul.
 
 pub mod backend;
 pub mod brevo;

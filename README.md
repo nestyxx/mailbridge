@@ -2,8 +2,7 @@
 
 <h1 align="center">MailBridge</h1>
 
-<p align="center"><strong>Un serveur SMTP local qui fait passer les e-mails de vos logiciels (Sage 50, ERP, scanner…) par Microsoft 365, Brevo ou n'importe quel relais SMTP.</strong><br>
-<em>A small Windows tray app: a local SMTP server that forwards mail from any software to Microsoft 365 (Graph), Brevo or an SMTP relay, with an optional copy into an Exchange mailbox's Sent Items. French interface.</em></p>
+<p align="center"><strong>Un serveur SMTP local qui fait passer les e-mails de vos logiciels (Sage 50, ERP, scanner…) par Microsoft 365, Brevo ou n'importe quel relais SMTP.</strong></p>
 
 <p align="center">
   <a href="https://github.com/nestyxx/mailbridge/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/nestyxx/mailbridge?label=version&color=E8543F"></a>
@@ -120,6 +119,18 @@ Au premier lancement, un **assistant** suit ce que vous avez réellement fait (c
   (l'historique conserve les métadonnées).
 - Par défaut, l'écoute est limitée à `127.0.0.1`. Voir aussi la [politique de sécurité](SECURITY.md).
 
+## Dépannage
+
+| Symptôme | Que faire |
+|---|---|
+| Sage affiche « Envoi d'e-mail impossible » | Vérifiez que MailBridge est lancé, que le serveur est `127.0.0.1`, le port 587 ou 465, et que l'identifiant et le mot de passe sont ceux du profil. Le panneau du profil indique « Un logiciel s'est connecté… » dès que Sage s'authentifie. Sinon, activez le **Diagnostic SMTP** dans les réglages : le journal montre ce que Sage a fait. |
+| Erreur de certificat ou de TLS | Installez l'autorité locale (**Réglages → Certificat local**), pour l'utilisateur courant ou pour tout l'ordinateur, puis essayez l'autre port (587 ou 465). |
+| La configuration de Sage est partagée entre plusieurs postes | Chaque poste a son propre MailBridge : saisissez le même mot de passe partout avec **Choisir le mot de passe** (voir [docs/sage-setup.md](docs/sage-setup.md)). |
+| Message refusé tout de suite (« trop gros ») | Le fournisseur limite la taille : Brevo 20 Mo, Microsoft 365 35 Mo, pièces jointes comprises. |
+| Bandeau « Statuts Brevo indisponibles » | Si la liste d'adresses IP autorisées de Brevo est activée, ajoutez l'adresse du poste ; une limite de requêtes atteinte se résout toute seule. |
+| Un port est déjà utilisé | Changez les ports dans **Réglages → Serveur SMTP local** (Sage n'accepte que 587 et 465). |
+| Windows SmartScreen bloque l'installeur | *Informations complémentaires* puis *Exécuter quand même* ; l'installeur est signé, mais la réputation d'un éditeur récent se construit avec le temps. |
+
 ## Limites à connaître
 
 - Windows uniquement pour l'instant.
@@ -127,6 +138,18 @@ Au premier lancement, un **assistant** suit ce que vous avez réellement fait (c
 - Test réel validé : connexion Microsoft 365, envoi Graph depuis une boîte déléguée, envoi Brevo, copie dans les
   Éléments envoyés. Les retours sur d'autres logiciels sont les bienvenus (ouvrez un ticket).
 - Si la liste « IP autorisées » de Brevo est activée, l'IP du poste doit y figurer (l'application le signale).
+
+## Organisation du dépôt
+
+| Chemin | Contenu |
+|---|---|
+| `crates/core` | Tout ce qui n'est pas l'interface : serveur SMTP, base SQLite, file d'envoi en deux étapes, fournisseurs (Graph, Brevo, SMTP), OAuth, TLS. Testé seul. |
+| `src-tauri` | Coque Tauri : zone de notification, démarrage automatique, commandes vers le moteur, images de l'installeur (`nsis/`). |
+| `src` | Interface React / Tailwind 4, thèmes clair et sombre. |
+| `docs` | Guides, et `docs/captures` pour les captures du README (mode démo, données fictives). |
+| `scripts` | Signature du code (`signer.ps1`) et images de l'installeur (`images-installeur.ps1`). |
+| `branding` | Icône de l'application (`icone.svg`). |
+| `.github` | Intégration continue, compilation de test de l'installeur, modèles de tickets, soutien. |
 
 ## Documentation
 

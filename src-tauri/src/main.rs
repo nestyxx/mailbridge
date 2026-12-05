@@ -1,4 +1,4 @@
-// Prevents an extra console window on Windows in release.
+// Évite une fenêtre de console supplémentaire sous Windows en version finale.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

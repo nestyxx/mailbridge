@@ -1,4 +1,4 @@
-/** Mirrors of the Rust model (crates/core/src/model.rs and engine.rs). */
+/** Reflets du modèle Rust (crates/core/src/model.rs et engine.rs). */
 
 export type SmtpSecurity = "start_tls" | "implicit" | "none";
 export type GraphSendMode = "own" | "send_as" | "on_behalf";

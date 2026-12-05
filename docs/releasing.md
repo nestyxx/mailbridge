@@ -1,33 +1,35 @@
-# Releasing and automatic updates
+# Publier une version et mises à jour automatiques
 
-MailBridge updates itself like the other Arobase apps: 20 seconds after launch, then every 4 hours, it asks GitHub for
-`latest.json`. A newer **signed** package is offered in a banner ("Version X disponible") and installed with one click; the app
-restarts by itself. The package is checked against the public key in `src-tauri/tauri.conf.json`: anything not signed with our
-key is refused.
+MailBridge se met à jour comme les autres applications Arobase : 20 secondes après le lancement, puis toutes les 4 heures, il demande
+`latest.json` à GitHub. Un paquet plus récent et **signé** est proposé dans un bandeau (« Version X disponible ») et s'installe en un
+clic ; l'application redémarre toute seule. Le paquet est vérifié avec la clé publique de `src-tauri/tauri.conf.json` : tout ce qui
+n'est pas signé avec notre clé est refusé.
 
-## Pieces
+## Les éléments
 
-| Piece | Where |
+| Élément | Où |
 |---|---|
-| Update signing key (private) | outside the repository (`_secrets/mailbridge-updater.key`). **Never commit it, never lose it**: without it installed apps can no longer be updated. |
-| Public key and update URL | `src-tauri/tauri.conf.json` → `plugins.updater` |
-| Windows code signing (SmartScreen) | `scripts/signer.ps1`, called by `bundle.windows.signCommand`: Azure Artifact Signing through signtool. Configuration outside the repository (`_secrets/azure-signing.json` / `.env`); without it the files are left unsigned and the build goes on. |
-| Official build and publication | `_deploy/publier_mailbridge.py` (outside this repository) |
-| Test builds on GitHub | `Build installer` workflow (Actions tab): unsigned installers, to check that the build works on a clean machine |
+| Clé de signature des mises à jour (privée) | hors du dépôt (`_secrets/mailbridge-updater.key`). **Ne jamais la valider dans git, ne jamais la perdre** : sans elle, les applications installées ne peuvent plus se mettre à jour. |
+| Clé publique et adresse des mises à jour | `src-tauri/tauri.conf.json` → `plugins.updater` |
+| Signature du code Windows (SmartScreen) | `scripts/signer.ps1`, appelé par `bundle.windows.signCommand` : Azure Artifact Signing via signtool. La configuration est hors du dépôt (`_secrets/azure-signing.json` / `.env`) ; sans elle, les fichiers restent non signés et la compilation continue. |
+| Compilation et publication officielles | `_deploy/publier_mailbridge.py` (hors de ce dépôt) |
+| Compilations de test sur GitHub | Flux « Compiler l'installeur » (onglet Actions) : installeurs non signés, pour vérifier que la compilation passe sur un poste propre |
 
-## Publishing a version
+## Publier une version
 
-1. Raise the version in `package.json`, `Cargo.toml` and `src-tauri/tauri.conf.json` (the same number).
-2. Commit and push.
-3. `python _deploy/publier_mailbridge.py "Release notes"`: builds (executables and installer signed with the code-signing
-   certificate, update package signed with the update key), then creates the GitHub release `vX.Y.Z` with the installer and
-   `latest.json` attached.
-4. Installed apps offer the update within 4 hours (or at once with *Réglages → Rechercher une mise à jour*).
+1. Augmenter la version dans `package.json`, `Cargo.toml` et `src-tauri/tauri.conf.json` (le même numéro) et dans `CHANGELOG.md`
+   (déplacer la section « Non publié » sous le nouveau numéro, avec la date AAAA-MM-JJ).
+2. Valider (commit) et pousser.
+3. `python _deploy/publier_mailbridge.py "Notes de version"` : compile (exécutables et installeur signés avec le certificat de
+   signature de code, paquet de mise à jour signé avec la clé de mise à jour), puis crée la release GitHub `vX.Y.Z` avec l'installeur
+   et `latest.json` en pièces jointes. Le **SHA-256** de l'installeur est ajouté aux notes de la release.
+4. Les applications installées proposent la mise à jour dans les 4 heures (ou aussitôt avec *Réglages → Rechercher une mise à jour*).
 
-## Update endpoint
+## Adresse des mises à jour
 
-`tauri.conf.json` has a single endpoint, independent of any other server:
-`https://github.com/nestyxx/mailbridge/releases/latest/download/latest.json` (the `latest.json` of the newest release; its
-`url` points to the installer of the same release).
+`tauri.conf.json` ne contient qu'une seule adresse, indépendante de tout autre serveur :
+`https://github.com/nestyxx/mailbridge/releases/latest/download/latest.json` (le `latest.json` de la release la plus récente ; son
+champ `url` pointe vers l'installeur de la même release).
 
-If it does not answer, the app simply stays on its version (the settings page then says the update server cannot be reached).
+Si elle ne répond pas, l'application reste simplement sur sa version (la page des réglages indique alors que le serveur de mises à
+jour est injoignable).

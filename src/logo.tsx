@@ -1,6 +1,6 @@
 /**
- * Arobase logo (rounded square + white "a"), in the colour of this platform in the Arobase icon palette
- * (Arobase palette): Corail #E8543F. Same drawing as branding/icone.svg.
+ * Logo Arobase (carré arrondi + « a » blanc), dans la couleur de cette plateforme de la palette d'icônes Arobase :
+ * Corail #E8543F. Même dessin que branding/icone.svg.
  */
 export function Logo({ taille = 20 }: { taille?: number }) {
   return (

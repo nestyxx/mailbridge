@@ -1,5 +1,5 @@
-//! The two-stage send pipeline: stage 1 delivers (transport), stage 2 archives a copy in Exchange Sent Items.
-//! Each stage has its own retries and its own status; stage 2 can never cause stage 1 to run again.
+//! Le traitement d'envoi en deux étapes : l'étape 1 distribue (transport), l'étape 2 archive une copie dans les Éléments envoyés d'Exchange.
+//! Chaque étape a ses propres tentatives et son propre statut ; l'étape 2 ne peut jamais provoquer un nouveau passage de l'étape 1.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -23,7 +23,7 @@ pub struct Worker {
     pub providers: Arc<dyn Providers>,
     pub wake: Arc<Notify>,
     pub clock: Clock,
-    /// While true nothing is sent or archived; messages keep being accepted and queued.
+    /// Tant que c'est vrai, rien n'est envoyé ni archivé ; les messages continuent d'être acceptés et mis en file.
     pub paused: Arc<AtomicBool>,
 }
 
@@ -32,7 +32,7 @@ impl Worker {
         Self { store, providers, wake: Arc::new(Notify::new()), clock: system_clock(), paused: Arc::new(AtomicBool::new(false)) }
     }
 
-    /// Runs forever: drains the queue, then sleeps until woken (new message) or for a few seconds (due retries).
+    /// Tourne indéfiniment : vide la file, puis dort jusqu'à un réveil (nouveau message) ou quelques secondes (nouveaux essais à échéance).
     pub fn spawn(self: Arc<Self>) -> JoinHandle<()> {
         tokio::spawn(async move {
             let _ = self.store.recover_interrupted();
@@ -43,7 +43,7 @@ impl Worker {
         })
     }
 
-    /// Handles at most one transport job and one copy job. Returns true if something was processed.
+    /// Traite au plus un travail de transport et un travail de copie. Renvoie vrai si quelque chose a été traité.
     pub async fn process_once(&self) -> bool {
         if self.paused.load(Ordering::Relaxed) {
             return false;
@@ -76,7 +76,7 @@ impl Worker {
         true
     }
 
-    /// Per-profile limit over a rolling 24 hours: when reached, the message waits until the oldest counted delivery ages out.
+    /// Limite par profil sur 24 h glissantes : une fois atteinte, le message attend que la plus ancienne distribution comptée sorte de la fenêtre.
     fn limit_wait(&self, m: &MessageRecord, now: i64) -> Option<(i64, String)> {
         let profile = self.store.get_profile(&m.profile_id).ok().flatten()?;
         let limit = profile.daily_limit.filter(|n| *n > 0)? as usize;
@@ -89,10 +89,10 @@ impl Worker {
     }
 
     async fn deliver(&self, m: &MessageRecord) -> Result<Option<String>, ProviderError> {
-        let raw = self.store.raw_message(m.id).ok().flatten().ok_or_else(|| ProviderError::Permanent("message content no longer available".into()))?;
-        let profile = self.store.get_profile(&m.profile_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("sending profile no longer exists".into()))?;
+        let raw = self.store.raw_message(m.id).ok().flatten().ok_or_else(|| ProviderError::Permanent("le contenu du message n'est plus disponible".into()))?;
+        let profile = self.store.get_profile(&m.profile_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("le profil d'envoi n'existe plus".into()))?;
         if !profile.enabled {
-            return Err(ProviderError::Permanent("sending profile is disabled".into()));
+            return Err(ProviderError::Permanent("le profil d'envoi est désactivé".into()));
         }
         let transport = self.providers.transport(&profile)?;
         let out = Outgoing { mail_from: &m.mail_from, recipients: &m.recipients, raw: &raw };
@@ -111,9 +111,9 @@ impl Worker {
     }
 
     async fn archive(&self, m: &MessageRecord) -> Result<(), ProviderError> {
-        let raw = self.store.raw_message(m.id).ok().flatten().ok_or_else(|| ProviderError::Permanent("message content no longer available".into()))?;
-        let profile = self.store.get_profile(&m.profile_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("sending profile no longer exists".into()))?;
-        let copy = profile.copy.ok_or_else(|| ProviderError::Permanent("copy to Sent Items is no longer configured".into()))?;
+        let raw = self.store.raw_message(m.id).ok().flatten().ok_or_else(|| ProviderError::Permanent("le contenu du message n'est plus disponible".into()))?;
+        let profile = self.store.get_profile(&m.profile_id).ok().flatten().ok_or_else(|| ProviderError::Permanent("le profil d'envoi n'existe plus".into()))?;
+        let copy = profile.copy.ok_or_else(|| ProviderError::Permanent("la copie dans les Éléments envoyés n'est plus configurée".into()))?;
         let archiver = self.providers.archiver(&copy)?;
         archiver.archive(&ArchiveRequest { raw: &raw, sent_at: m.sent_at.unwrap_or(m.received_at) }).await
     }
@@ -299,11 +299,11 @@ mod tests {
 
     #[tokio::test]
     async fn copy_failures_never_resend_the_message() {
-        // The copy fails every time, until retries are exhausted; then the user redoes only the copy.
+        // La copie échoue à chaque fois, jusqu'à épuisement des tentatives ; l'utilisateur refait alors seulement la copie.
         let archive: Vec<_> = (0..7).map(|_| Err(ProviderError::Temporary("graph 503".into()))).chain([Ok(())]).collect();
         let r = rig(true, vec![Ok(None)], archive);
         for _ in 0..40 {
-            r.now.fetch_add(50_000, Ordering::SeqCst); // jump over every backoff
+            r.now.fetch_add(50_000, Ordering::SeqCst); // saute tous les délais d'attente
             if !r.worker.process_once().await && msg(&r).copy_status == CopyStatus::Failed {
                 break;
             }
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(m.transport_status, TransportStatus::Sent, "transport status untouched");
         assert_eq!(*r.fake.sends.lock().unwrap(), 1, "the recipient got exactly one message");
 
-        // "Redo only the copy".
+        // « Refaire seulement la copie ».
         r.worker.store.redo_copy(r.id, r.now.load(Ordering::SeqCst)).unwrap();
         while r.worker.process_once().await {}
         assert_eq!(msg(&r).copy_status, CopyStatus::Done);

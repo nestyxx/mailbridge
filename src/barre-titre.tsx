@@ -8,8 +8,8 @@ async function fenetre() {
 }
 
 /**
- * Integrated title bar (the window has no Windows frame), same as the Softphone: drag to move, window buttons on the
- * right. Closing only hides the window: the local SMTP server must keep running in the notification area.
+ * Barre de titre intégrée (la fenêtre n'a pas le cadre de Windows), comme le Softphone : glisser pour déplacer, boutons de fenêtre à
+ * droite. Fermer ne fait que cacher la fenêtre : le serveur SMTP local doit continuer de tourner dans la zone de notification.
  */
 export function BarreTitre() {
   const bouton = "flex h-full w-11 items-center justify-center text-slate transition-colors hover:bg-slate-100 hover:text-ink";

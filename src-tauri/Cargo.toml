@@ -1,6 +1,6 @@
 [package]
 name = "mailbridge"
-description = "MailBridge: local SMTP gateway routing mail from legacy software to modern providers"
+description = "MailBridge : passerelle SMTP locale qui fait passer le courrier des logiciels anciens par des fournisseurs modernes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
