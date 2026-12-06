@@ -9,7 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/), numérota
 - README complété : utilisation, dépannage, limites connues et organisation du dépôt.
 - Les messages du serveur SMTP vus par le logiciel d'envoi (Sage 50…) sont en français.
 - Les notes de release indiquent le SHA-256 de l'installeur.
-- Dependabot : l'alerte sur `glib` (bibliothèque de la partie Linux de Tauri, inutilisée sous Windows) est ignorée.
+- Dependabot : mises à jour de version désactivées (les versions de Tauri restent alignées à la main), alertes de sécurité conservées ; l'alerte sur `glib` (partie Linux de Tauri, inutilisée sous Windows) est fermée.
 
 ## [0.4.2] - 2026-12-01
 

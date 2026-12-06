@@ -1,18 +1,19 @@
-# Mises à jour automatiques des dépendances. `glib` appartient à la partie Linux de Tauri (jamais compilée pour Windows) :
-# son alerte est sans effet sur l'application et ses mises à jour échouent, on l'ignore.
+# Mises à jour de version désactivées (limite de demandes à 0) : les versions de Tauri doivent rester alignées (crate `tauri` et
+# paquets `@tauri-apps/*` en 2.12) et sont mises à jour à la main. Les alertes de sécurité de GitHub restent actives.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: "/"
+    open-pull-requests-limit: 0
     schedule:
-      interval: weekly
-    ignore:
-      - dependency-name: "glib"
+      interval: monthly
   - package-ecosystem: npm
     directory: "/"
+    open-pull-requests-limit: 0
     schedule:
-      interval: weekly
+      interval: monthly
   - package-ecosystem: github-actions
     directory: "/"
+    open-pull-requests-limit: 0
     schedule:
       interval: monthly
