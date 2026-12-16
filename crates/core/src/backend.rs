@@ -61,10 +61,12 @@ impl Backend for QueueBackend {
     async fn submit(&self, s: Submission) -> Result<String, String> {
         let profile = self.store.profile_by_login(&s.login).map_err(|e| e.to_string())?.ok_or("profil inconnu")?;
         // « Forcer l'expéditeur » : l'identité du profil remplace ce que le logiciel met dans From (et dans l'enveloppe).
+        // En-têtes avec accents bruts (Sage écrit l'objet en Windows-1252) : recodés en RFC 2047 pour que l'objet arrive intact.
+        let donnees = mimeinfo::encoder_en_tetes(&s.data);
         let (data, mail_from) = if profile.force_sender && profile.sender_email.contains('@') {
-            (mimeinfo::rewrite_from(&s.data, profile.sender_name.as_deref(), &profile.sender_email), profile.sender_email.clone())
+            (mimeinfo::rewrite_from(&donnees, profile.sender_name.as_deref(), &profile.sender_email), profile.sender_email.clone())
         } else {
-            (s.data, s.mail_from)
+            (donnees, s.mail_from)
         };
         // Copie cachée systématique : destinataires d'enveloppe supplémentaires (personne ne les voit). Un profil Graph lit ses destinataires dans
         // le message lui-même, il reçoit donc un en-tête Bcc à la place.
@@ -151,6 +153,20 @@ mod tests {
         assert_eq!(m.header_from, "billing@example.test");
         assert_eq!(m.copy_status, CopyStatus::Pending);
         assert_eq!(m.transport_status, TransportStatus::Queued);
+    }
+
+    #[tokio::test]
+    async fn un_objet_avec_accent_brut_de_sage_est_stocke_recode_et_lisible() {
+        let b = backend(true, true);
+        // Sage écrit l'objet en Windows-1252 (octet 0xE8), le corps est déclaré iso-8859-1.
+        let raw = b"From: Billing <billing@example.test>\r\nSUBJECT: Derni\xe8re relance - Facture en attente FB7620\r\nContent-Type: text/plain; charset=\"iso-8859-1\"\r\nContent-Transfer-Encoding: 8bit\r\n\r\nPi\xe8ce jointe".to_vec();
+        let id = b.submit(Submission { login: "contact@example.test".into(), mail_from: "billing@example.test".into(), recipients: vec!["c@example.test".into()], data: raw }).await.unwrap();
+        let m = b.store.get_message(id.parse().unwrap()).unwrap().unwrap();
+        assert_eq!(m.subject, "Dernière relance - Facture en attente FB7620", "l'historique affiche le bon objet");
+        let stocke = b.store.raw_message(m.id).unwrap().unwrap();
+        let fin_tete = stocke.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        assert!(stocke[..fin_tete].is_ascii(), "ce qui part au fournisseur a des en-têtes ASCII purs");
+        assert!(stocke.ends_with(b"\r\n\r\nPi\xe8ce jointe"), "le corps n'est pas modifié");
     }
 
     #[tokio::test]

@@ -2,7 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/), numérotation [SemVer](https://semver.org/lang/fr/), dates au format AAAA-MM-JJ.
 
-## [Non publié]
+## [0.4.3] - 2026-12-16
+
+### Corrigé
+- Les accents de l'objet des e-mails de Sage s'affichaient « Derni�re relance » chez le destinataire : Sage écrit l'objet en Windows-1252 brut, sans le codage RFC 2047 que doit avoir un en-tête avec accents, et Exchange ou Brevo le prenaient pour de l'UTF-8 invalide. MailBridge recode désormais ces en-têtes (objet, noms affichés…) en UTF-8 codé avant l'envoi ; le corps et les autres en-têtes restent intacts, et l'historique affiche le bon objet.
 
 ### Modifié
 - Documentation, commentaires du code, messages affichés par le moteur et flux d'intégration continue passés en français.
